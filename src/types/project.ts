@@ -1,0 +1,605 @@
+/**
+ * ScreenForge core 5-track NLE project schema (`.sforge.json` v1.0).
+ * 100% browser-safe — zero Node-only imports.
+ */
+
+export const SCREENFORGE_VERSION = "0.1.0";
+export const SCREENFORGE_SCHEMA_VERSION = "1.0" as const;
+
+export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:3";
+export type SpringPreset = "snappy" | "smooth" | "cinematic" | "mechanical";
+export type WindowFrameStyle = "macos" | "minimal" | "none";
+export type WallpaperPresetId =
+  | "alpine-slate"
+  | "warm-paper"
+  | "copper-studio"
+  | "matte-obsidian"
+  | "bauhaus-grid"
+  | "mesh-sand"
+  | "pure-white"
+  | "custom";
+export type WebcamCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+export type WebcamShape = "circle" | "squircle" | "rounded";
+export type KeystrokePosition = "bottom-center" | "bottom-left" | "bottom-right" | "top-center";
+export type RenderPreset = "1080p" | "4k" | "webm" | "gif";
+export type CursorEventKind = "move" | "click" | "scroll" | "keydown";
+export type ModifierKey = "Meta" | "Ctrl" | "Alt" | "Shift";
+
+export interface SpringPresetSpec {
+  id: SpringPreset;
+  label: string;
+  description: string;
+  stiffness: number;
+  damping: number;
+  mass: number;
+}
+
+export const SPRING_PRESETS: Record<SpringPreset, SpringPresetSpec> = {
+  snappy: {
+    id: "snappy",
+    label: "Snappy",
+    description: "Fast product-demo lock-on with crisp settle",
+    stiffness: 320,
+    damping: 32,
+    mass: 1.0,
+  },
+  smooth: {
+    id: "smooth",
+    label: "Smooth",
+    description: "Critically-damped cinema glide with zero overshoot",
+    stiffness: 170,
+    damping: 26,
+    mass: 1.0,
+  },
+  cinematic: {
+    id: "cinematic",
+    label: "Cinematic",
+    description: "Weighted slow dolly push for keynote reveals",
+    stiffness: 95,
+    damping: 20,
+    mass: 1.15,
+  },
+  mechanical: {
+    id: "mechanical",
+    label: "Mechanical",
+    description: "Tight technical camera tracking for dense IDE flows",
+    stiffness: 460,
+    damping: 42,
+    mass: 0.9,
+  },
+};
+
+export interface WallpaperPresetSpec {
+  id: WallpaperPresetId;
+  name: string;
+  backgroundHex: string;
+  secondaryHex: string;
+  accentHex: string;
+  angleDeg: number;
+  pattern?: "none" | "grid" | "mesh" | "grain";
+}
+
+export const WALLPAPER_PRESETS: Record<WallpaperPresetId, WallpaperPresetSpec> = {
+  "alpine-slate": {
+    id: "alpine-slate",
+    name: "Alpine Slate",
+    backgroundHex: "#172030",
+    secondaryHex: "#0B1018",
+    accentHex: "#2F4563",
+    angleDeg: 142,
+    pattern: "grain",
+  },
+  "warm-paper": {
+    id: "warm-paper",
+    name: "Warm Paper",
+    backgroundHex: "#F2ECE1",
+    secondaryHex: "#DFD5C3",
+    accentHex: "#C7B8A0",
+    angleDeg: 155,
+    pattern: "grain",
+  },
+  "copper-studio": {
+    id: "copper-studio",
+    name: "Copper Studio",
+    backgroundHex: "#392218",
+    secondaryHex: "#140D0A",
+    accentHex: "#7A452B",
+    angleDeg: 135,
+    pattern: "mesh",
+  },
+  "matte-obsidian": {
+    id: "matte-obsidian",
+    name: "Matte Obsidian",
+    backgroundHex: "#151820",
+    secondaryHex: "#090B0E",
+    accentHex: "#252A36",
+    angleDeg: 180,
+    pattern: "none",
+  },
+  "bauhaus-grid": {
+    id: "bauhaus-grid",
+    name: "Bauhaus Grid",
+    backgroundHex: "#E8E4DC",
+    secondaryHex: "#D8D2C6",
+    accentHex: "#C5BEB0",
+    angleDeg: 180,
+    pattern: "grid",
+  },
+  "mesh-sand": {
+    id: "mesh-sand",
+    name: "Mesh Sand",
+    backgroundHex: "#D9CFC0",
+    secondaryHex: "#B5A793",
+    accentHex: "#8E7E69",
+    angleDeg: 128,
+    pattern: "mesh",
+  },
+  "pure-white": {
+    id: "pure-white",
+    name: "Pure White",
+    backgroundHex: "#FFFFFF",
+    secondaryHex: "#F5F6F8",
+    accentHex: "#E5E7EB",
+    angleDeg: 180,
+    pattern: "none",
+  },
+  custom: {
+    id: "custom",
+    name: "Custom Backdrop",
+    backgroundHex: "#151820",
+    secondaryHex: "#0C0E12",
+    accentHex: "#252A36",
+    angleDeg: 145,
+    pattern: "none",
+  },
+};
+
+export interface VideoSegment {
+  id: string;
+  startMs: number;
+  endMs: number;
+  sourceInMs: number;
+  muted: boolean;
+  speed: number;
+  label?: string;
+}
+
+export interface ZoomClip {
+  id: string;
+  startMs: number;
+  endMs: number;
+  /** Zoom magnification clamped to 1.1..3.5 */
+  scale: number;
+  /** Normalized horizontal focus coordinate 0..1 */
+  focusX: number;
+  /** Normalized vertical focus coordinate 0..1 */
+  focusY: number;
+  followCursor: boolean;
+  springPreset: SpringPreset;
+  label?: string;
+}
+
+export interface WebcamPipClip {
+  id: string;
+  startMs: number;
+  endMs: number;
+  enabled: boolean;
+  corner?: WebcamCorner;
+  sizePct?: number;
+}
+
+export interface WebcamPipTrack {
+  enabled: boolean;
+  corner: WebcamCorner;
+  shape: WebcamShape;
+  /** Diameter / width as percentage of stage width (10..35) */
+  sizePct: number;
+  shrinkOnZoom: boolean;
+  shrinkScale?: number;
+  mirror?: boolean;
+  borderColor?: string;
+  shadow?: boolean;
+  clips?: WebcamPipClip[];
+}
+
+export interface KeystrokeClip {
+  id: string;
+  startMs: number;
+  endMs: number;
+  keys: string[];
+  label: string;
+  position: KeystrokePosition;
+  variant?: "shortcut" | "callout" | "click";
+}
+
+export interface SilenceRegion {
+  id: string;
+  startMs: number;
+  endMs: number;
+  avgDb: number;
+  peakDb: number;
+  enabled: boolean;
+}
+
+export interface CaptionCue {
+  id: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+  speaker?: string;
+}
+
+export interface AudioTrack {
+  sourcePath?: string;
+  sampleRate: number;
+  waveformPeaks: number[];
+  silenceRegions: SilenceRegion[];
+  captions: CaptionCue[];
+  volume: number;
+  muted: boolean;
+  silenceCutEnabled: boolean;
+}
+
+export interface StageStyle {
+  aspectRatio: AspectRatio;
+  paddingPct: number;
+  cornerRadius: number;
+  shadowStrength: number;
+  windowFrame: WindowFrameStyle;
+  windowTitle?: string;
+  wallpaperPreset: WallpaperPresetId;
+  customWallpaperUrl?: string;
+  backgroundHex?: string;
+  motionBlurStrength: number;
+  cursorScale: number;
+  cursorVisible: boolean;
+  clickRippleColor: string;
+}
+
+export interface CursorEvent {
+  tMs: number;
+  kind: CursorEventKind;
+  /** Normalized X 0..1 */
+  x?: number;
+  /** Normalized Y 0..1 */
+  y?: number;
+  button?: "left" | "right" | "middle";
+  deltaX?: number;
+  deltaY?: number;
+  key?: string;
+  modifiers?: ModifierKey[];
+  label?: string;
+}
+
+export interface CursorTrack {
+  version: "1.0";
+  sourceWidth: number;
+  sourceHeight: number;
+  durationMs: number;
+  events: CursorEvent[];
+}
+
+export interface MediaSourceRef {
+  videoPath?: string;
+  webcamPath?: string;
+  audioPath?: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationMs: number;
+  syntheticDemo?: boolean;
+}
+
+export interface ScreenForgeProject {
+  schemaVersion: typeof SCREENFORGE_SCHEMA_VERSION;
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+  source: MediaSourceRef;
+  stage: StageStyle;
+  videoSegments: VideoSegment[];
+  zoomClips: ZoomClip[];
+  webcam: WebcamPipTrack;
+  keystrokes: KeystrokeClip[];
+  audio: AudioTrack;
+  cursorTrack: CursorTrack;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  description?: string;
+  schemaVersion: string;
+  durationMs: number;
+  zoomCount: number;
+  segmentCount: number;
+  aspectRatio: AspectRatio;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
+}
+
+export function resolveOutputDimensions(
+  aspectRatio: AspectRatio,
+  preset: RenderPreset = "1080p",
+): { width: number; height: number } {
+  const base1080: Record<AspectRatio, { width: number; height: number }> = {
+    "16:9": { width: 1920, height: 1080 },
+    "9:16": { width: 1080, height: 1920 },
+    "1:1": { width: 1080, height: 1080 },
+    "4:3": { width: 1440, height: 1080 },
+  };
+  const dim = base1080[aspectRatio] ?? base1080["16:9"];
+  if (preset === "4k") {
+    return { width: dim.width * 2, height: dim.height * 2 };
+  }
+  if (preset === "gif") {
+    // Keep GIF width crisp (max 960px) and even for encoder compatibility
+    const scale = Math.min(1, 960 / Math.max(dim.width, dim.height));
+    const w = Math.max(2, Math.round((dim.width * scale) / 2) * 2);
+    const h = Math.max(2, Math.round((dim.height * scale) / 2) * 2);
+    return { width: w, height: h };
+  }
+  return dim;
+}
+
+export function defaultStageStyle(): StageStyle {
+  return {
+    aspectRatio: "16:9",
+    paddingPct: 8,
+    cornerRadius: 16,
+    shadowStrength: 0.55,
+    windowFrame: "macos",
+    windowTitle: "ScreenForge Studio — Product Walkthrough",
+    wallpaperPreset: "alpine-slate",
+    backgroundHex: WALLPAPER_PRESETS["alpine-slate"].backgroundHex,
+    motionBlurStrength: 0.35,
+    cursorScale: 1.25,
+    cursorVisible: true,
+    clickRippleColor: "#FF4D2E",
+  };
+}
+
+export function defaultWebcamTrack(): WebcamPipTrack {
+  return {
+    enabled: true,
+    corner: "bottom-right",
+    shape: "squircle",
+    sizePct: 16,
+    shrinkOnZoom: true,
+    shrinkScale: 0.68,
+    mirror: true,
+    borderColor: "rgba(255, 255, 255, 0.22)",
+    shadow: true,
+  };
+}
+
+export function validateProject(raw: unknown): ProjectValidationResult {
+  const errors: string[] = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { valid: false, errors: ["Project must be a JSON object."] };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== "string" || obj.id.trim().length === 0) {
+    errors.push("Project 'id' must be a non-empty string.");
+  }
+  if (typeof obj.name !== "string" || obj.name.trim().length === 0) {
+    errors.push("Project 'name' must be a non-empty string.");
+  }
+  if (!obj.source || typeof obj.source !== "object") {
+    errors.push("Project 'source' object is required.");
+  } else {
+    const src = obj.source as Record<string, unknown>;
+    if (typeof src.durationMs !== "number" || src.durationMs <= 0) {
+      errors.push("Project 'source.durationMs' must be a positive number.");
+    }
+    if (typeof src.width !== "number" || src.width <= 0) {
+      errors.push("Project 'source.width' must be a positive number.");
+    }
+    if (typeof src.height !== "number" || src.height <= 0) {
+      errors.push("Project 'source.height' must be a positive number.");
+    }
+  }
+  if (!Array.isArray(obj.videoSegments) || obj.videoSegments.length === 0) {
+    errors.push("Project 'videoSegments' must be a non-empty array.");
+  } else {
+    for (let i = 0; i < obj.videoSegments.length; i++) {
+      const seg = obj.videoSegments[i] as Record<string, unknown>;
+      if (!seg || typeof seg.startMs !== "number" || typeof seg.endMs !== "number" || seg.endMs <= seg.startMs) {
+        errors.push(`videoSegments[${i}] must have valid startMs < endMs.`);
+      }
+      if (typeof seg?.speed !== "number" || seg.speed <= 0 || seg.speed > 8) {
+        errors.push(`videoSegments[${i}].speed must be in (0, 8].`);
+      }
+    }
+  }
+  if (!Array.isArray(obj.zoomClips)) {
+    errors.push("Project 'zoomClips' must be an array.");
+  } else {
+    for (let i = 0; i < obj.zoomClips.length; i++) {
+      const z = obj.zoomClips[i] as Record<string, unknown>;
+      if (!z || typeof z.startMs !== "number" || typeof z.endMs !== "number" || z.endMs <= z.startMs) {
+        errors.push(`zoomClips[${i}] must have startMs < endMs.`);
+      }
+      if (typeof z?.scale !== "number" || z.scale < 1.1 || z.scale > 3.5) {
+        errors.push(`zoomClips[${i}].scale must be within [1.1, 3.5].`);
+      }
+    }
+  }
+  if (!obj.stage || typeof obj.stage !== "object") {
+    errors.push("Project 'stage' styling object is required.");
+  }
+  if (!obj.webcam || typeof obj.webcam !== "object") {
+    errors.push("Project 'webcam' PiP configuration is required.");
+  }
+  if (!obj.audio || typeof obj.audio !== "object") {
+    errors.push("Project 'audio' track is required.");
+  }
+  if (!Array.isArray(obj.keystrokes)) {
+    errors.push("Project 'keystrokes' must be an array.");
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForgeProject {
+  const now = new Date().toISOString();
+  const durationMs = Math.max(500, Math.round(input.source?.durationMs ?? 16000));
+  const width = Math.max(160, Math.round(input.source?.width ?? 1920));
+  const height = Math.max(160, Math.round(input.source?.height ?? 1080));
+  const fps = clamp(Math.round(input.source?.fps ?? 60), 12, 120);
+
+  const stageDefaults = defaultStageStyle();
+  const stage: StageStyle = {
+    ...stageDefaults,
+    ...input.stage,
+    paddingPct: clamp(input.stage?.paddingPct ?? stageDefaults.paddingPct, 0, 24),
+    cornerRadius: clamp(input.stage?.cornerRadius ?? stageDefaults.cornerRadius, 0, 48),
+    shadowStrength: clamp(input.stage?.shadowStrength ?? stageDefaults.shadowStrength, 0, 1),
+    motionBlurStrength: clamp(input.stage?.motionBlurStrength ?? stageDefaults.motionBlurStrength, 0, 1),
+    cursorScale: clamp(input.stage?.cursorScale ?? stageDefaults.cursorScale, 0.5, 3.0),
+  };
+
+  const webcamDefaults = defaultWebcamTrack();
+  const webcam: WebcamPipTrack = {
+    ...webcamDefaults,
+    ...input.webcam,
+    sizePct: clamp(input.webcam?.sizePct ?? webcamDefaults.sizePct, 8, 35),
+    shrinkScale: clamp(input.webcam?.shrinkScale ?? 0.68, 0.4, 1.0),
+  };
+
+  const rawSegments =
+    input.videoSegments && input.videoSegments.length > 0
+      ? input.videoSegments
+      : [
+          {
+            id: "seg-1",
+            startMs: 0,
+            endMs: durationMs,
+            sourceInMs: 0,
+            muted: false,
+            speed: 1,
+            label: "Main Capture",
+          },
+        ];
+
+  const videoSegments: VideoSegment[] = rawSegments
+    .filter((s) => Number.isFinite(s.startMs) && Number.isFinite(s.endMs) && s.endMs > s.startMs)
+    .map((s, idx) => ({
+      id: s.id || `seg-${idx + 1}`,
+      startMs: Math.max(0, Math.round(s.startMs)),
+      endMs: Math.max(1, Math.round(s.endMs)),
+      sourceInMs: Math.max(0, Math.round(s.sourceInMs ?? 0)),
+      muted: Boolean(s.muted),
+      speed: clamp(s.speed ?? 1, 0.25, 8),
+      ...(s.label ? { label: s.label } : {}),
+    }))
+    .sort((a, b) => a.startMs - b.startMs);
+
+  const zoomClips: ZoomClip[] = (input.zoomClips ?? [])
+    .filter((z) => Number.isFinite(z.startMs) && Number.isFinite(z.endMs) && z.endMs > z.startMs)
+    .map((z, idx) => ({
+      id: z.id || `zoom-${idx + 1}`,
+      startMs: Math.max(0, Math.round(z.startMs)),
+      endMs: Math.max(50, Math.round(z.endMs)),
+      scale: clamp(z.scale ?? 1.8, 1.1, 3.5),
+      focusX: clamp(z.focusX ?? 0.5, 0, 1),
+      focusY: clamp(z.focusY ?? 0.5, 0, 1),
+      followCursor: z.followCursor ?? true,
+      springPreset: z.springPreset in SPRING_PRESETS ? z.springPreset : "smooth",
+      ...(z.label ? { label: z.label } : {}),
+    }))
+    .sort((a, b) => a.startMs - b.startMs);
+
+  const keystrokes: KeystrokeClip[] = (input.keystrokes ?? [])
+    .filter((k) => Number.isFinite(k.startMs) && Number.isFinite(k.endMs) && k.endMs > k.startMs)
+    .map((k, idx) => ({
+      id: k.id || `key-${idx + 1}`,
+      startMs: Math.max(0, Math.round(k.startMs)),
+      endMs: Math.max(100, Math.round(k.endMs)),
+      keys: Array.isArray(k.keys) ? k.keys.map(String) : [],
+      label: String(k.label ?? ""),
+      position: k.position ?? "bottom-center",
+      variant: k.variant ?? "shortcut",
+    }))
+    .sort((a, b) => a.startMs - b.startMs);
+
+  const audio: AudioTrack = {
+    sourcePath: input.audio?.sourcePath,
+    sampleRate: input.audio?.sampleRate ?? 48000,
+    waveformPeaks: Array.isArray(input.audio?.waveformPeaks)
+      ? input.audio.waveformPeaks.map((v) => clamp(v, 0, 1))
+      : [],
+    silenceRegions: Array.isArray(input.audio?.silenceRegions)
+      ? input.audio.silenceRegions
+          .filter((r) => r.endMs > r.startMs)
+          .map((r, idx) => ({
+            id: r.id || `sil-${idx + 1}`,
+            startMs: Math.max(0, Math.round(r.startMs)),
+            endMs: Math.max(1, Math.round(r.endMs)),
+            avgDb: Number.isFinite(r.avgDb) ? r.avgDb : -52,
+            peakDb: Number.isFinite(r.peakDb) ? r.peakDb : -42,
+            enabled: r.enabled ?? true,
+          }))
+      : [],
+    captions: Array.isArray(input.audio?.captions)
+      ? input.audio.captions
+          .filter((c) => c.endMs > c.startMs)
+          .map((c, idx) => ({
+            id: c.id || `cap-${idx + 1}`,
+            startMs: Math.max(0, Math.round(c.startMs)),
+            endMs: Math.max(1, Math.round(c.endMs)),
+            text: String(c.text ?? ""),
+            ...(c.speaker ? { speaker: c.speaker } : {}),
+          }))
+      : [],
+    volume: clamp(input.audio?.volume ?? 1, 0, 2),
+    muted: Boolean(input.audio?.muted),
+    silenceCutEnabled: Boolean(input.audio?.silenceCutEnabled),
+  };
+
+  const cursorTrack: CursorTrack = {
+    version: "1.0",
+    sourceWidth: input.cursorTrack?.sourceWidth ?? width,
+    sourceHeight: input.cursorTrack?.sourceHeight ?? height,
+    durationMs: input.cursorTrack?.durationMs ?? durationMs,
+    events: Array.isArray(input.cursorTrack?.events)
+      ? [...input.cursorTrack.events].sort((a, b) => a.tMs - b.tMs)
+      : [],
+  };
+
+  return {
+    schemaVersion: SCREENFORGE_SCHEMA_VERSION,
+    id: input.id?.trim() || `proj-${Date.now().toString(36)}`,
+    name: input.name?.trim() || "Untitled ScreenForge Demo",
+    ...(input.description ? { description: input.description } : {}),
+    createdAt: input.createdAt ?? now,
+    updatedAt: input.updatedAt ?? now,
+    source: {
+      ...input.source,
+      width,
+      height,
+      fps,
+      durationMs,
+    },
+    stage,
+    videoSegments,
+    zoomClips,
+    webcam,
+    keystrokes,
+    audio,
+    cursorTrack,
+    ...(input.metadata ? { metadata: input.metadata } : {}),
+  };
+}

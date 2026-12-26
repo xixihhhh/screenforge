@@ -1,0 +1,333 @@
+#!/usr/bin/env node
+/**
+ * ScreenForge CLI (`screenforge`).
+ *
+ * Symlink-safe entrypoint (`realpathSync`) for Homebrew, global npm, and `npx --package`.
+ */
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type RenderPreset,
+  SCREENFORGE_VERSION,
+  type ScreenForgeProject,
+  type SpringPreset,
+  normalizeProject,
+} from "../types/project.js";
+import { generateAutoZoom, parseCursorTrack } from "../engine/auto-zoom.js";
+import { createDemoProject } from "../engine/demo-project.js";
+import { detectSilenceFromWav } from "../engine/silence-cut.js";
+import { exportFcpxml } from "../export/fcpxml.js";
+import { exportShotManifest } from "../export/shot-manifest.js";
+import { renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
+import { startMcpStdioServer } from "../mcp/server.js";
+import { startStudioServer } from "../server/index.js";
+
+export interface CliIo {
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+}
+
+const DEFAULT_IO: CliIo = {
+  stdout: (t) => process.stdout.write(t),
+  stderr: (t) => process.stderr.write(t),
+};
+
+export function formatHelpText(): string {
+  return `ScreenForge v${SCREENFORGE_VERSION} — Open-Source Cross-Platform Screen Studio
+Spring-Physics Auto-Zoom NLE Timeline, Silence Cut, FCPXML v1.10 & 4K FFmpeg Renderer.
+
+Usage:
+  screenforge studio [--port 4190] [--host 127.0.0.1] [--db .screenforge/projects.sqlite] [--static docs]
+  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--synthetic] [--dry-run]
+  screenforge auto-zoom <cursor.json> [-o <out.json>] [--min-scale 1.55] [--max-scale 2.35] [--preset smooth]
+  screenforge silence-cut <audio.wav> [-o <out.json>] [--threshold -34] [--min-silence 450] [--padding 120]
+  screenforge export-fcpxml <project.sforge.json> [-o <out.fcpxml>] [--fps 60]
+  screenforge export-manifest <project.sforge.json> [-o <out.shot-manifest.json>]
+  screenforge init-demo <out.sforge.json> [--name "Demo"] [--silence-cut]
+  screenforge mcp
+  screenforge --version
+  screenforge --help
+`;
+}
+
+interface ParsedArgs {
+  positional: string[];
+  flags: Record<string, string | boolean>;
+}
+
+function parseFlags(argv: readonly string[]): ParsedArgs {
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i]!;
+    if (token.startsWith("--")) {
+      const eq = token.indexOf("=");
+      if (eq > 0) {
+        flags[token.slice(2, eq)] = token.slice(eq + 1);
+      } else {
+        const key = token.slice(2);
+        const next = argv[i + 1];
+        if (next && !next.startsWith("-")) {
+          flags[key] = next;
+          i += 1;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else if (token.startsWith("-") && token.length === 2) {
+      const key = token.slice(1);
+      const next = argv[i + 1];
+      if (key !== "h" && key !== "v" && next && !next.startsWith("-")) {
+        flags[key] = next;
+        i += 1;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positional.push(token);
+    }
+  }
+  return { positional, flags };
+}
+
+function getStringFlag(flags: Record<string, string | boolean>, ...keys: string[]): string | undefined {
+  for (const k of keys) {
+    const val = flags[k];
+    if (typeof val === "string") return val;
+  }
+  return undefined;
+}
+
+function getNumberFlag(flags: Record<string, string | boolean>, ...keys: string[]): number | undefined {
+  const s = getStringFlag(flags, ...keys);
+  if (s === undefined) return undefined;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function loadProjectFile(projectPath: string): ScreenForgeProject {
+  const raw = readFileSync(resolve(projectPath), "utf8");
+  return normalizeProject(JSON.parse(raw) as Partial<ScreenForgeProject>);
+}
+
+function writeFileEnsureDir(filePath: string, content: string): string {
+  const abs = resolve(filePath);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, content, "utf8");
+  return abs;
+}
+
+export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): Promise<number> {
+  const { positional, flags } = parseFlags(argv);
+  const cmd = positional[0];
+
+  if (flags.version || flags.v || cmd === "version") {
+    io.stdout(`${SCREENFORGE_VERSION}\n`);
+    return 0;
+  }
+
+  if (!cmd || flags.help || flags.h || cmd === "help") {
+    io.stdout(formatHelpText());
+    return 0;
+  }
+
+  try {
+    switch (cmd) {
+      case "init-demo": {
+        const outPath = positional[1] ?? getStringFlag(flags, "o", "output");
+        if (!outPath) {
+          io.stderr("Usage: screenforge init-demo <out.sforge.json> [--name \"Demo\"]\n");
+          return 1;
+        }
+        const project = createDemoProject({
+          name: getStringFlag(flags, "name"),
+          applySilenceCut: Boolean(flags["silence-cut"]),
+        });
+        const abs = writeFileEnsureDir(outPath, `${JSON.stringify(project, null, 2)}\n`);
+        io.stdout(
+          `Created ScreenForge demo project: ${abs} (${project.zoomClips.length} zoom clips, ${project.keystrokes.length} keystrokes, ${project.audio.silenceRegions.length} silence regions)\n`,
+        );
+        return 0;
+      }
+
+      case "auto-zoom": {
+        const cursorPath = positional[1];
+        if (!cursorPath) {
+          io.stderr("Usage: screenforge auto-zoom <cursor.json> [-o <out.json>]\n");
+          return 1;
+        }
+        const raw = readFileSync(resolve(cursorPath), "utf8");
+        const track = parseCursorTrack(raw);
+        const presetStr = getStringFlag(flags, "preset");
+        const result = generateAutoZoom(track, {
+          minScale: getNumberFlag(flags, "min-scale"),
+          maxScale: getNumberFlag(flags, "max-scale"),
+          springPreset: presetStr as SpringPreset | undefined,
+        });
+        const json = `${JSON.stringify(result, null, 2)}\n`;
+        const outPath = getStringFlag(flags, "o", "output");
+        if (outPath) {
+          const abs = writeFileEnsureDir(outPath, json);
+          io.stdout(
+            `Wrote ${result.zoomClips.length} zoom clips & ${result.keystrokes.length} keystrokes to ${abs}\n`,
+          );
+        } else {
+          io.stdout(json);
+        }
+        return 0;
+      }
+
+      case "silence-cut": {
+        const wavPath = positional[1];
+        if (!wavPath) {
+          io.stderr("Usage: screenforge silence-cut <audio.wav> [-o <out.json>]\n");
+          return 1;
+        }
+        const bytes = readFileSync(resolve(wavPath));
+        const result = detectSilenceFromWav(bytes, {
+          thresholdDb: getNumberFlag(flags, "threshold"),
+          minSilenceMs: getNumberFlag(flags, "min-silence"),
+          paddingMs: getNumberFlag(flags, "padding"),
+        });
+        const json = `${JSON.stringify(result, null, 2)}\n`;
+        const outPath = getStringFlag(flags, "o", "output");
+        if (outPath) {
+          const abs = writeFileEnsureDir(outPath, json);
+          io.stdout(
+            `Detected ${result.silenceRegions.length} silence regions (saved ${(result.report.savedMs / 1000).toFixed(2)}s / ${result.report.savedPct}%) -> ${abs}\n`,
+          );
+        } else {
+          io.stdout(json);
+        }
+        return 0;
+      }
+
+      case "export-fcpxml": {
+        const projectPath = positional[1];
+        if (!projectPath) {
+          io.stderr("Usage: screenforge export-fcpxml <project.sforge.json> [-o <out.fcpxml>]\n");
+          return 1;
+        }
+        const project = loadProjectFile(projectPath);
+        const xml = exportFcpxml(project, { fps: getNumberFlag(flags, "fps") });
+        const outPath = getStringFlag(flags, "o", "output");
+        if (outPath) {
+          const abs = writeFileEnsureDir(outPath, xml);
+          io.stdout(`Exported FCPXML v1.10 -> ${abs}\n`);
+        } else {
+          io.stdout(xml);
+        }
+        return 0;
+      }
+
+      case "export-manifest": {
+        const projectPath = positional[1];
+        if (!projectPath) {
+          io.stderr("Usage: screenforge export-manifest <project.sforge.json> [-o <shot-manifest.json>]\n");
+          return 1;
+        }
+        const project = loadProjectFile(projectPath);
+        const manifest = exportShotManifest(project);
+        const json = `${JSON.stringify(manifest, null, 2)}\n`;
+        const outPath = getStringFlag(flags, "o", "output");
+        if (outPath) {
+          const abs = writeFileEnsureDir(outPath, json);
+          io.stdout(`Exported shot-manifest v1.0 -> ${abs}\n`);
+        } else {
+          io.stdout(json);
+        }
+        return 0;
+      }
+
+      case "render": {
+        const projectPath = positional[1];
+        const outPath = getStringFlag(flags, "o", "output");
+        if (!projectPath || !outPath) {
+          io.stderr(
+            "Usage: screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--res 1080p|4k|webm|gif] [--fps 30|60]\n",
+          );
+          return 1;
+        }
+        const project = loadProjectFile(projectPath);
+        const resFlag = (getStringFlag(flags, "res", "preset") ?? "1080p").toLowerCase();
+        const preset: RenderPreset =
+          resFlag === "4k" || resFlag === "webm" || resFlag === "gif" ? resFlag : "1080p";
+        const fps = getNumberFlag(flags, "fps");
+        const inputVideoPath = getStringFlag(flags, "input", "i");
+        const dryRun = Boolean(flags["dry-run"]);
+        const useSyntheticInput = Boolean(flags.synthetic) ? true : undefined;
+
+        const result = await renderProjectWithFfmpeg(project, {
+          preset,
+          fps,
+          inputVideoPath,
+          outputPath: outPath,
+          dryRun,
+          useSyntheticInput,
+        });
+
+        if (dryRun) {
+          io.stdout(`${JSON.stringify(result.plan, null, 2)}\n`);
+        } else {
+          io.stdout(
+            `Rendered ${preset} (${result.plan.width}x${result.plan.height} @ ${result.plan.fps}fps) -> ${result.outputPath} (${result.bytesWritten} bytes in ${result.elapsedMs}ms)\n`,
+          );
+        }
+        return 0;
+      }
+
+      case "studio": {
+        const port = getNumberFlag(flags, "port", "p") ?? 4190;
+        const host = getStringFlag(flags, "host") ?? "127.0.0.1";
+        const dbPath = getStringFlag(flags, "db") ?? ".screenforge/projects.sqlite";
+        const staticDir = getStringFlag(flags, "static");
+        const handle = await startStudioServer({ port, host, dbPath, staticDir });
+        io.stdout(
+          `ScreenForge Studio v${SCREENFORGE_VERSION} listening on ${handle.baseUrl} (SQLite: ${handle.store.path})\n`,
+        );
+
+        await new Promise<void>((resolveStop) => {
+          const shutdown = () => {
+            void handle.close().finally(() => resolveStop());
+          };
+          process.once("SIGINT", shutdown);
+          process.once("SIGTERM", shutdown);
+        });
+        return 0;
+      }
+
+      case "mcp": {
+        startMcpStdioServer();
+        await new Promise<void>((resolveEnd) => {
+          process.stdin.once("end", resolveEnd);
+          process.stdin.once("close", resolveEnd);
+        });
+        return 0;
+      }
+
+      default:
+        io.stderr(`Unknown command: '${cmd}'. Run 'screenforge --help' for usage.\n`);
+        return 1;
+    }
+  } catch (err) {
+    io.stderr(`Error: ${(err as Error).message}\n`);
+    return 1;
+  }
+}
+
+function isDirectCliInvocation(): boolean {
+  try {
+    const argv1 = process.argv[1];
+    if (!argv1) return false;
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(argv1);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectCliInvocation()) {
+  runCli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
+}

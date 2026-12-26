@@ -1,0 +1,91 @@
+{
+  "name": "screenforge",
+  "version": "0.1.0",
+  "description": "Open-source cross-platform Screen Studio — multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML & 4K FFmpeg renderer.",
+  "type": "module",
+  "license": "MIT",
+  "author": "xixihhhh",
+  "homepage": "https://xixihhhh.github.io/screenforge/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xixihhhh/screenforge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/xixihhhh/screenforge/issues"
+  },
+  "keywords": [
+    "screen-studio",
+    "screen-recorder",
+    "product-demo",
+    "auto-zoom",
+    "spring-physics",
+    "nle",
+    "timeline",
+    "silence-cut",
+    "fcpxml",
+    "davinci-resolve",
+    "shot-manifest",
+    "ffmpeg",
+    "4k-export",
+    "keystroke-hud",
+    "webcam-pip",
+    "sqlite",
+    "mcp-server",
+    "offline-first",
+    "cli"
+  ],
+  "bin": {
+    "screenforge": "./dist/cli/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser-engine.d.ts",
+      "import": "./dist/browser-engine.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs",
+    "skills",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build:core": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { try { fs.chmodSync('dist/cli/index.js', 0o755); } catch {} })\"",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:web": "vite build --config web/vite.config.ts && node scripts/postbuild-pwa.mjs",
+    "build": "npm run build:core && npm run build:web",
+    "test": "vitest run",
+    "test:core": "vitest run tests/core",
+    "test:web": "vitest run tests/web",
+    "test:watch": "vitest",
+    "studio": "node dist/cli/index.js studio",
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "@types/react": "^18.3.20",
+    "@types/react-dom": "^18.3.7",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.0",
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,339 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const rootDir = resolve(here, "..");
+const docsDir = join(rootDir, "docs");
+const assetsDir = join(docsDir, "assets");
+const apiDir = join(docsDir, "api");
+
+const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
+const version = pkg.version || "0.1.0";
+const homepage = "https://xixihhhh.github.io/screenforge/";
+
+mkdirSync(assetsDir, { recursive: true });
+mkdirSync(apiDir, { recursive: true });
+
+// 1. Parse built docs/index.html to discover 100% of built Vite entry assets
+const indexPath = join(docsDir, "index.html");
+if (!existsSync(indexPath)) {
+  throw new Error(`Expected built entry at ${indexPath}. Run Vite build first.`);
+}
+const indexHtml = readFileSync(indexPath, "utf8");
+
+const assetMatches = new Set();
+const hrefSrcRegex = /(?:src|href)=["'](\.\/assets\/[^"']+)["']/g;
+let match;
+while ((match = hrefSrcRegex.exec(indexHtml)) !== null) {
+  assetMatches.add(match[1]);
+}
+
+// 2. Prune stale Vite hashed bundles while preserving static media (demo.gif, social-preview.png, icons)
+const activeAssetNames = new Set(
+  [...assetMatches].map((rel) => rel.replace(/^\.\/assets\//, "")),
+);
+for (const file of readdirSync(assetsDir)) {
+  if (/^index-[A-Za-z0-9_-]+\.(js|css)$/.test(file) && !activeAssetNames.has(file)) {
+    rmSync(join(assetsDir, file), { force: true });
+  }
+}
+
+// 3. Write static browser-offline health endpoint (zero 404 console error on GitHub Pages / static serve;
+//    overridden live by `screenforge studio` HTTP server route `/api/health`!)
+writeFileSync(
+  join(apiDir, "health"),
+  `${JSON.stringify(
+    {
+      ok: true,
+      name: "screenforge",
+      version,
+      mode: "browser-offline",
+      ffmpegAvailable: false,
+    },
+    null,
+    2,
+  )}\n`,
+  "utf8",
+);
+
+// 4. Write precision matte charcoal + vermilion favicon SVG
+const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#0C0E12"/>
+  <rect x="3" y="3" width="58" height="58" rx="11" stroke="#252A36" stroke-width="2"/>
+  <rect x="11" y="13" width="42" height="27" rx="5" fill="#151820" stroke="#3B82F6" stroke-width="2"/>
+  <circle cx="17" cy="18" r="1.8" fill="#FF4D2E"/>
+  <circle cx="23" cy="18" r="1.8" fill="#F59E0B"/>
+  <circle cx="29" cy="18" r="1.8" fill="#10B981"/>
+  <path d="M26 23L35 28.5L26 34V23Z" fill="#F3F5F8"/>
+  <rect x="11" y="45" width="42" height="6" rx="3" fill="#1B1F2A"/>
+  <rect x="19" y="45" width="16" height="6" rx="3" fill="#3B82F6"/>
+  <rect x="29" y="42" width="2.5" height="12" rx="1" fill="#FF4D2E"/>
+</svg>
+`;
+writeFileSync(join(docsDir, "favicon.svg"), faviconSvg, "utf8");
+
+// 5. Write PWA manifest with file_handlers for .sforge.json, .mp4, .webm
+const manifest = {
+  name: "ScreenForge — Open-Source Screen Studio",
+  short_name: "ScreenForge",
+  description:
+    "Open-source cross-platform Screen Studio: 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K FFmpeg mastering.",
+  start_url: "./",
+  scope: "./",
+  display: "standalone",
+  orientation: "any",
+  theme_color: "#0C0E12",
+  background_color: "#0C0E12",
+  icons: [
+    {
+      src: "./assets/icon-192.png",
+      sizes: "192x192",
+      type: "image/png",
+      purpose: "any maskable",
+    },
+    {
+      src: "./assets/icon-512.png",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "any maskable",
+    },
+  ],
+  file_handlers: [
+    {
+      action: "./",
+      accept: {
+        "application/json": [".sforge.json"],
+        "video/mp4": [".mp4"],
+        "video/webm": [".webm"],
+      },
+    },
+  ],
+};
+writeFileSync(join(docsDir, "manifest.webmanifest"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+
+// 6. Build deterministic precache manifest & strict Service Worker (navigate-only fallback + 503 for non-nav offline misses)
+const precacheSet = new Set([
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./favicon.svg",
+  "./api/health",
+  ...assetMatches,
+]);
+
+if (existsSync(join(assetsDir, "icon-192.png"))) precacheSet.add("./assets/icon-192.png");
+if (existsSync(join(assetsDir, "icon-512.png"))) precacheSet.add("./assets/icon-512.png");
+
+const precacheList = [...precacheSet].sort();
+const hash = createHash("sha256")
+  .update(version)
+  .update(indexHtml)
+  .update(precacheList.join("|"))
+  .digest("hex")
+  .slice(0, 8);
+
+const cacheName = `screenforge-pwa-v${version}-${hash}`;
+
+const swCode = `/* ScreenForge Offline-First Service Worker (${cacheName}) */
+const CACHE_NAME = ${JSON.stringify(cacheName)};
+const PRECACHE_URLS = ${JSON.stringify(precacheList, null, 2)};
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Navigation requests: serve cached app shell seamlessly when offline
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match("./index.html").then(
+            (cached) =>
+              cached ||
+              new Response("ScreenForge Offline", {
+                status: 503,
+                headers: { "Content-Type": "text/plain; charset=utf-8" },
+              })
+          )
+        )
+    );
+    return;
+  }
+
+  // API endpoints: always try live local screenforge studio server first;
+  // fall back to precached ./api/health only, returning 503 for uncached misses
+  if (url.pathname.includes("/api/")) {
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches.match(request).then(
+          (cached) =>
+            cached ||
+            new Response("Offline", {
+              status: 503,
+              statusText: "Service Unavailable",
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            })
+        )
+      )
+    );
+    return;
+  }
+
+  // Static subresources: cache-first, network fallback, STRICT 503 on offline miss (never return HTML!)
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request)
+        .then((res) => {
+          if (res && res.ok && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return res;
+        })
+        .catch(
+          () =>
+            new Response("Offline", {
+              status: 503,
+              statusText: "Service Unavailable",
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            })
+        );
+    })
+  );
+});
+`;
+writeFileSync(join(docsDir, "sw.js"), swCode, "utf8");
+
+// 7. Write 404.html, robots.txt, sitemap.xml, and llms.txt (ZERO bare npx!)
+const html404 = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0C0E12" />
+    <title>ScreenForge — Redirecting to Studio</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: #0c0e12;
+        color: #f3f5f8;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      }
+      .box {
+        text-align: center;
+        padding: 28px 32px;
+        background: #151820;
+        border: 1px solid #252a36;
+        border-radius: 12px;
+      }
+      a {
+        display: inline-block;
+        margin-top: 14px;
+        padding: 8px 16px;
+        border-radius: 6px;
+        background: #ff4d2e;
+        color: #fff;
+        text-decoration: none;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="box">
+      <h1>ScreenForge Studio</h1>
+      <p>That route does not exist. Open the Cinema NLE Studio below.</p>
+      <a href="./">Launch ScreenForge</a>
+    </div>
+  </body>
+</html>
+`;
+writeFileSync(join(docsDir, "404.html"), html404, "utf8");
+
+writeFileSync(
+  join(docsDir, "robots.txt"),
+  `User-agent: *\nAllow: /\nSitemap: ${homepage}sitemap.xml\n`,
+  "utf8",
+);
+
+const today = new Date().toISOString().slice(0, 10);
+writeFileSync(
+  join(docsDir, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${homepage}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+`,
+  "utf8",
+);
+
+const tgzUrl = `https://github.com/xixihhhh/screenforge/releases/download/v${version}/screenforge-${version}.tgz`;
+const llmsTxt = `# ScreenForge (v${version})
+
+> Open-source cross-platform Screen Studio — multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K 60fps FFmpeg renderer.
+
+- Live Offline Browser Studio: ${homepage}
+- Repository: https://github.com/xixihhhh/screenforge
+- Release Tarball: ${tgzUrl}
+- License: MIT
+
+## Core Capabilities
+1. **2nd-Order Spring-Damper Camera Physics**: Fixed 1/120s semi-implicit Euler ODE integrator with strict viewport clamping [0..1] (zero black-edge leaks), directional motion blur vector, and 4 presets (Snappy, Smooth, Cinematic, Mechanical).
+2. **5-Track Interactive NLE Timeline**: Video segments (split/trim/speed + 1-click Auto Silence Cut), editable Cobalt Zoom & Pan keyframes (drag + resize), Webcam PiP (circle/squircle/rounded + auto-shrink on zoom), Amber Keystroke HUD pills, and Emerald Audio Waveform + Captions.
+3. **Dual-Mode Local-First Engine**: Runs 100% offline in GitHub Pages browser RAM (including Canvas2D WebM video export) and upgrades seamlessly when connected to \`screenforge studio\` (SQLite project library + real 4K 60fps H.264 MP4 / 2-pass palette GIF FFmpeg render queue via SSE).
+4. **Pro NLE & AI Ecosystem**: Exports FCPXML v1.10 (DaVinci Resolve, Final Cut Pro, CutBridge), \`shot-manifest.json\` v1.0, SRT/WebVTT subtitles, and exposes an 8-tool stdio MCP server (\`screenforge mcp\`).
+
+## Verified Install & CLI Commands
+- Homebrew: \`brew install xixihhhh/tap/screenforge\`
+- Pinned release package: \`npx -y --package ${tgzUrl} screenforge --help\`
+- Launch local studio: \`screenforge studio --port 4190\`
+- Render 4K 60fps MP4: \`screenforge render demo.sforge.json -o demo-4k.mp4 --res 4k --fps 60\`
+- Start 8-tool MCP server: \`screenforge mcp\`
+`;
+writeFileSync(join(docsDir, "llms.txt"), llmsTxt, "utf8");
+
+console.log(
+  `[postbuild-pwa] Generated ${cacheName} precaching ${precacheList.length} assets: ${precacheList.join(", ")}`,
+);

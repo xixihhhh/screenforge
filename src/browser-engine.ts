@@ -1,0 +1,156 @@
+/**
+ * ScreenForge Browser-Safe Engine Entrypoint.
+ *
+ * ZERO Node-only imports (`node:*`, `sql.js`, `child_process`).
+ * Powers 100% offline GitHub Pages Studio with the exact same 2nd-order spring physics,
+ * auto-zoom clustering, keystroke HUD synthesizer, PCM silence detector, FCPXML v1.10,
+ * shot-manifest v1.0, SRT/VTT caption exporters, and FFmpeg render plan compiler.
+ */
+
+export {
+  SCREENFORGE_VERSION,
+  SCREENFORGE_SCHEMA_VERSION,
+  SPRING_PRESETS,
+  WALLPAPER_PRESETS,
+  clamp,
+  resolveOutputDimensions,
+  defaultStageStyle,
+  defaultWebcamTrack,
+  validateProject,
+  normalizeProject,
+} from "./types/project.js";
+
+export type {
+  AspectRatio,
+  SpringPreset,
+  SpringPresetSpec,
+  WindowFrameStyle,
+  WallpaperPresetId,
+  WallpaperPresetSpec,
+  WebcamCorner,
+  WebcamShape,
+  KeystrokePosition,
+  RenderPreset,
+  CursorEventKind,
+  ModifierKey,
+  VideoSegment,
+  ZoomClip,
+  WebcamPipClip,
+  WebcamPipTrack,
+  KeystrokeClip,
+  SilenceRegion,
+  CaptionCue,
+  AudioTrack,
+  StageStyle,
+  CursorEvent,
+  CursorTrack,
+  MediaSourceRef,
+  ScreenForgeProject,
+  ProjectSummary,
+  ProjectValidationResult,
+} from "./types/project.js";
+
+export {
+  getSegmentsDurationMs,
+  getTimelineDurationMs,
+  mapTimelineToSourceMs,
+  mapSourceToTimelineMs,
+  packVideoSegments,
+  splitVideoSegment,
+  removeVideoSegment,
+  trimVideoSegment,
+  applySilenceRegionsToSegments,
+  restoreUneditedSegments,
+  computeTimeSaved,
+  clampZoomClip,
+  normalizeZoomClips,
+  toggleProjectSilenceCut,
+} from "./engine/timeline.js";
+
+export type { TimelineSourceMapping, TimeSavedReport } from "./engine/timeline.js";
+
+export {
+  FIXED_PHYSICS_HZ,
+  FIXED_STEP_SEC,
+  DEFAULT_RIPPLE_DURATION_MS,
+  stepSpring1D,
+  clampCameraViewport,
+  sampleRawCursorAt,
+  evaluateCameraTimeline,
+  evaluateCameraAt,
+  createCameraEvaluator,
+} from "./engine/spring-camera.js";
+
+export type {
+  Spring1DState,
+  SpringParams,
+  CameraViewport,
+  ClampedCameraTransform,
+  ClickRippleState,
+  CameraCursorState,
+  CameraFrameState,
+  CameraTrackEvaluator,
+} from "./engine/spring-camera.js";
+
+export {
+  formatKeySymbol,
+  formatShortcutTokens,
+  parseCursorTrack,
+  generateKeystrokeClips,
+  generateAutoZoom,
+  applyAutoZoomToProject,
+} from "./engine/auto-zoom.js";
+
+export type { AutoZoomOptions, DetectedHotspot, AutoZoomResult } from "./engine/auto-zoom.js";
+
+export {
+  parseWavBuffer,
+  encodeWavBuffer,
+  computeWaveformPeaks,
+  detectSilenceFromSamples,
+  detectSilenceFromWav,
+  detectSilenceFromPeaks,
+  synthesizeDemoSpeechPcm,
+} from "./engine/silence-cut.js";
+
+export type {
+  DecodedWav,
+  SilenceDetectionOptions,
+  SilenceCutResult,
+} from "./engine/silence-cut.js";
+
+export {
+  DEMO_PROJECT_ID,
+  DEMO_DURATION_MS,
+  createDemoCursorTrack,
+  createDemoProject,
+} from "./engine/demo-project.js";
+
+export type { CreateDemoProjectOptions } from "./engine/demo-project.js";
+
+export {
+  formatSrtTimestamp,
+  formatVttTimestamp,
+  remapCaptionsForSegments,
+  exportSrt,
+  exportVtt,
+} from "./export/captions.js";
+
+export { exportFcpxml } from "./export/fcpxml.js";
+export type { FcpxmlExportOptions } from "./export/fcpxml.js";
+
+export { exportShotManifest } from "./export/shot-manifest.js";
+export type {
+  ShotManifestTrackKind,
+  ShotManifestTrack,
+  ShotManifestSubtitle,
+  ShotManifestShot,
+  UnifiedShotManifest,
+} from "./export/shot-manifest.js";
+
+export { buildFfmpegRenderPlan, formatCliRenderCommand } from "./render/ffmpeg-plan.js";
+export type {
+  FfmpegPlanOptions,
+  FfmpegPassSpec,
+  CompiledFfmpegPlan,
+} from "./render/ffmpeg-plan.js";

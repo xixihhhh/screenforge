@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "name": "screenforge",
+  "version": "0.1.0",
+  "mode": "browser-offline",
+  "ffmpegAvailable": false
+}

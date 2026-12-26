@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Verify & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Ensure FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
+      - name: Install, Typecheck, Build & Test
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test
+          npm audit --audit-level=high
+
+      - name: Pack Release Tarball & Compute SHA-256
+        id: pack
+        run: |
+          TGZ=$(npm pack --silent | tail -n 1)
+          sha256sum "$TGZ" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "tgz=$TGZ" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke-test packed tarball CLI
+        run: |
+          npx -y --package "./${{ steps.pack.outputs.tgz }}" screenforge --version
+          npx -y --package "./${{ steps.pack.outputs.tgz }}" screenforge --help
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          TGZ="${{ steps.pack.outputs.tgz }}"
+          SHA=$(awk '{print $1}' SHA256SUMS.txt)
+          cat > release-notes.md <<EOF
+          ## ScreenForge ${TAG}
+
+          Open-source cross-platform Screen Studio — multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K 60fps FFmpeg renderer.
+
+          ### Live Offline Studio
+          - https://xixihhhh.github.io/screenforge/
+
+          ### Install
+          \`\`\`bash
+          # macOS / Linux (Homebrew)
+          brew install xixihhhh/tap/screenforge
+
+          # Direct pinned tarball (Node >= 20)
+          npx -y --package https://github.com/xixihhhh/screenforge/releases/download/${TAG}/${TGZ} screenforge --help
+          \`\`\`
+
+          ### Checksum (SHA-256)
+          \`\`\`
+          ${SHA}  ${TGZ}
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TGZ" SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --draft=false --notes-file release-notes.md
+          else
+            gh release create "$TAG" "$TGZ" SHA256SUMS.txt \
+              --title "ScreenForge ${TAG}" \
+              --notes-file release-notes.md
+          fi

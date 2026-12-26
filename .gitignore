@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.screenforge/
+*.log
+.DS_Store
+coverage/
+tmp/
+.vite/
+*.tsbuildinfo
