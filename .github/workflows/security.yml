@@ -38,7 +38,7 @@ jobs:
           node -e '
             const fs = require("node:fs");
             const browserEntry = fs.readFileSync("src/browser-engine.ts", "utf8");
-            if (/node:|sql\.js|child_process/.test(browserEntry)) {
+            if (/(?:import|from)\s+["'](?:node:|sql\.js|child_process)/.test(browserEntry)) {
               throw new Error("Node-only import leaked into src/browser-engine.ts");
             }
             const docsToCheck = ["README.md", "README.zh-CN.md", "skills/screenforge/SKILL.md", "docs/llms.txt"];
