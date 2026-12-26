@@ -35,18 +35,18 @@ jobs:
 
       - name: Verify zero Node-only imports in browser-engine & zero bare npx in docs
         run: |
-          node -e '
-            const fs = require("node:fs");
-            const browserEntry = fs.readFileSync("src/browser-engine.ts", "utf8");
-            if (/(?:import|from)\s+["'](?:node:|sql\.js|child_process)/.test(browserEntry)) {
-              throw new Error("Node-only import leaked into src/browser-engine.ts");
+          node --input-type=module <<'EOF'
+          import fs from "node:fs";
+          const browserEntry = fs.readFileSync("src/browser-engine.ts", "utf8");
+          if (/(?:import|from)\s+["'](?:node:|sql\.js|child_process)/.test(browserEntry)) {
+            throw new Error("Node-only import leaked into src/browser-engine.ts");
+          }
+          const docsToCheck = ["README.md", "README.zh-CN.md", "skills/screenforge/SKILL.md", "docs/llms.txt"];
+          for (const f of docsToCheck) {
+            const txt = fs.readFileSync(f, "utf8");
+            if (/\bnpx\s+(?:-y\s+)?screenforge\b/.test(txt)) {
+              throw new Error(`Unpinned bare npx found in ${f}`);
             }
-            const docsToCheck = ["README.md", "README.zh-CN.md", "skills/screenforge/SKILL.md", "docs/llms.txt"];
-            for (const f of docsToCheck) {
-              const txt = fs.readFileSync(f, "utf8");
-              if (/\bnpx\s+(?:-y\s+)?screenforge\b/.test(txt)) {
-                throw new Error(`Unpinned bare npx found in ${f}`);
-              }
-            }
-            console.log("Security hygiene checks passed.");
-          '
+          }
+          console.log("Security hygiene checks passed.");
+          EOF
