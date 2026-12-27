@@ -6,19 +6,32 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
+    permissions:
+      contents: write
     name: Build, Verify & Publish Release
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify release ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          test "v$(jq -r .version package.json)" = "$GITHUB_REF_NAME"
+          test "v$(jq -r .version server.json)" = "$GITHUB_REF_NAME"
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -62,6 +75,10 @@ jobs:
           cat > release-notes.md <<EOF
           ## ScreenForge ${TAG}
 
+          Draw a source mask in the Stage panel to hide a fixed area before spring zoom and motion blur. Timed masks use source milliseconds and protect neighboring samples during trims and retiming. Leave space around compressed edges. Rendered pixels are covered, but original media, project files and interchange exports can reveal the source. Review audio, webcam, shortcuts and captions separately.
+
+          Capture ignores recorder controls and ordinary typed characters. Only page-local shortcuts and pointer activity can enter the event track.
+
           Local Studio stores recordings by SHA-256 and verifies them before rendering. The shared stage samples a 120 Hz spring camera per output frame and composites the cursor, clicks, window, webcam, shortcuts and captions.
 
           Browser WebM preview uses WebCodecs at 30 fps with Opus audio. For H.264/AAC MP4 up to 4K or a two-pass GIF, install FFmpeg and ffprobe. Browser input telemetry is page-local. Keep original media beside exported project JSON for relinking.
@@ -84,11 +101,6 @@ jobs:
           \`\`\`
           EOF
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$TGZ" SHA256SUMS.txt --clobber
-            gh release edit "$TAG" --draft=false --notes-file release-notes.md
-          else
-            gh release create "$TAG" "$TGZ" SHA256SUMS.txt \
-              --title "ScreenForge ${TAG}" \
-              --notes-file release-notes.md
-          fi
+          gh release create "$TAG" "$TGZ" SHA256SUMS.txt \
+            --title "ScreenForge ${TAG}" \
+            --verify-tag --notes-file release-notes.md

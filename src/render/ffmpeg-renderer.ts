@@ -325,8 +325,8 @@ export async function renderProjectWithFfmpeg(
       const path = paths[kind];
       const asset = project.source.assets?.[kind];
       if (!asset || !path) continue;
-      if (kind === "video" && options.inputVideoPath && resolve(path) !== resolve(asset.path)
-          && resolve(path) !== resolve(project.source.videoPath ?? "")) continue;
+      if (kind === "video" && options.inputVideoPath && !project.redactionMasks?.length &&
+          resolve(path) !== resolve(asset.path) && resolve(path) !== resolve(project.source.videoPath ?? "")) continue;
       const binding = { ...asset, path };
       checked.push(binding);
       if (!await verifyAsset(binding, true)) {

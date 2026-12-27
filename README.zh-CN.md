@@ -7,7 +7,7 @@
 用浏览器录制产品操作，编辑运镜、画中画、按键与字幕，在本机导出视频。
 
 [![在线离线工作台](https://img.shields.io/badge/离线浏览器工作台-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/?lang=zh)
-[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.2.0)
+[![Release v0.3.0](https://img.shields.io/badge/release-v0.3.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.3.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 
 [立即打开离线工作台](https://xixihhhh.github.io/screenforge/?lang=zh) · [English](README.md) · [Agent Skill](skills/screenforge/SKILL.md) · [更新日志](CHANGELOG.md)
@@ -20,7 +20,7 @@
 
 ---
 
-## ScreenForge v0.2.0
+## ScreenForge v0.3.0
 
 打开[浏览器剪辑台](https://xixihhhh.github.io/screenforge/?lang=zh)，按空格键预览内置的 16 秒合成演示。使用自己的素材时，进入「录制 / 导入」，按需添加光标轨迹、摄像头录像或替换音频，再选择 MP4 或 WebM 录屏。
 
@@ -33,6 +33,24 @@
 弹簧相机以 120 Hz 固定步长计算，按成片每一帧取样。预览和本地成片共用窗口边框、圆角、阴影、速度相关模糊、光标、点击涟漪、画中画、按键和字幕的绘制代码。不同系统的字体和抗锯齿可能有差异。浏览器需要 WebCodecs 以及对应的解码能力。浏览器预览变速可能改变音高，保音高变速和大文件建议使用本地 FFmpeg。
 
 录屏使用浏览器提供的授权界面，系统声音取决于浏览器及所选捕获对象。光标和按键事件只来自 Studio 页面。其他应用内的操作需要导入 `.cursor-track.json`，当前版本未提供原生桌面伴侣或系统级输入钩子。
+
+### 缩放前遮挡源画面
+
+在「舞台」的「源画面遮挡」里点「框选区域」，在预览画面拖出矩形。遮挡跟随原画面缩放和移动，默认覆盖整段录制。展开遮挡项可微调像素边界和原片起止时间。遇到高饱和或压缩画面，建议先向外多留 8 像素，再逐帧检查开头、结尾和运镜最快的部分。
+
+工程顶层使用 `redactionMasks` 数组，坐标以未裁切原片的左上角为原点，按源宽和源高归一化。以下示例遮挡画面中部，生效时间为原片的 500 至 1500 毫秒。
+
+```json
+{
+  "redactionMasks": [
+    { "id": "account", "x": 0.375, "y": 0.4, "width": 0.25, "height": 0.2, "startMs": 500, "endMs": 1500 }
+  ]
+}
+```
+
+起点包含在内，终点不含。裁切、变速和转换帧率时会额外保护相邻采样帧。`color` 可填六位十六进制不透明色值。每一帧都先在源图层覆盖像素，主镜头和拖影均取自同一张已遮挡的画面。本地 FFmpeg 还会在变速前根据原始时间戳处理限时遮挡。无效遮挡配置会阻止处理。
+
+**只对渲染成片中的屏幕图层生效。** 原片、工程、FCPXML 和引用原片的清单仍可能暴露原始内容。请单独检查窗口标题、字幕、快捷键、画中画和音频。固定矩形不会自动跟踪移动内容，更换原片后应重新检查。录制控件不会触发运镜，按键轨排除普通输入、仅按 Shift 的字符、输入法组合和可编辑区域的按键。录屏画面和声音本身仍会记录可见或可听到的内容。
 
 ### 素材、剪辑与恢复
 
@@ -63,8 +81,8 @@ screenforge studio --port 4190
 ### 固定版本 Release 包直跑（Node.js >= 20，免全局安装）
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -110,7 +128,7 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz",
         "screenforge",
         "mcp"
       ]

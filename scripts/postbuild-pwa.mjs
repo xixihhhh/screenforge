@@ -10,7 +10,7 @@ const assetsDir = join(docsDir, "assets");
 const apiDir = join(docsDir, "api");
 
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
-const version = pkg.version || "0.2.0";
+const version = pkg.version || "0.3.0";
 const homepage = "https://xixihhhh.github.io/screenforge/";
 
 mkdirSync(assetsDir, { recursive: true });
@@ -335,12 +335,13 @@ const llmsTxt = `# ScreenForge (v${version})
 
 ## Capture and media
 
-Browser capture uses user permission. Pointer and key events are limited to the Studio page. Import a cursor sidecar for other applications. Browser sessions keep media in memory. Preserve original files with the project JSON for relinking.
+Browser capture uses user permission. Only page-local pointer events and shortcut chords are tracked. Recorder controls, editable fields and ordinary text are excluded. Import a cursor sidecar for other applications. Browser sessions keep media in memory. Preserve original files with the project JSON for relinking.
 
 Local Studio stores projects in .screenforge/projects.sqlite and original media in .screenforge/assets/<sha256>.<ext>. POST raw bytes to /api/projects/:id/media?kind=video, webcam or audio for a saved project. The response includes ID, digest, path and ffprobe stream metadata. Missing or modified bindings block export. Relink the source before retrying. Synthetic input is limited to explicit demo projects or --synthetic.
 
 ## Editing and export
 
+- Draw opaque source masks in Stage. redactionMasks uses normalized x, y, width and height before crop, zoom and blur. Times are source milliseconds with conservative boundary coverage. Check compressed edges, captions, keys, audio and webcam separately. Project files and interchange exports can expose the unmasked original.
 - The spring solver integrates at 120 Hz and drives a shared per-frame stage with cursor, clicks, window framing, shadows, motion blur, webcam PiP, keystrokes and captions.
 - Auto Silence Cut intersects the active clips with silence ranges and restores a pre-cut snapshot. Single-clip mute produces silent audio.
 - Browser WebCodecs export writes 30 fps VP9 WebM previews up to 1280 pixels on the long edge with Opus when audio is available.

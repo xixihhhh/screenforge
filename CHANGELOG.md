@@ -4,6 +4,13 @@ All notable changes to **ScreenForge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-27
+
+- Exclude recorder controls and ordinary typing from cursor telemetry, auto-zoom and keyboard badges. Ignore composition, repeats and shortcuts typed into editable fields.
+- Draw opaque rectangles on the source layer before camera crops and motion trails. Use the same masked frame for every sample in preview, browser WebM and local exports. Protect timed regions across non-frame-aligned cuts, speed changes and frame-rate conversion.
+- Edit source bounds and source-time intervals in Studio. Invalid masks fail closed. Check separate audio, webcam, captions and source-linked files before sharing.
+- Add MCP metadata, local marketplace catalogs and contribution templates. Pin CI and release actions.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

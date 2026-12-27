@@ -1,20 +1,21 @@
-# ScreenForge (v0.2.0)
+# ScreenForge (v0.3.0)
 
 > Local screen recording, timeline editing and frame-by-frame export for product walkthroughs.
 
 - Browser studio https://xixihhhh.github.io/screenforge/
 - Source https://github.com/xixihhhh/screenforge
-- Release https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz
+- Release https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz
 - MIT license
 
 ## Capture and media
 
-Browser capture uses user permission. Pointer and key events are limited to the Studio page. Import a cursor sidecar for other applications. Browser sessions keep media in memory. Preserve original files with the project JSON for relinking.
+Browser capture uses user permission. Only page-local pointer events and shortcut chords are tracked. Recorder controls, editable fields and ordinary text are excluded. Import a cursor sidecar for other applications. Browser sessions keep media in memory. Preserve original files with the project JSON for relinking.
 
 Local Studio stores projects in .screenforge/projects.sqlite and original media in .screenforge/assets/<sha256>.<ext>. POST raw bytes to /api/projects/:id/media?kind=video, webcam or audio for a saved project. The response includes ID, digest, path and ffprobe stream metadata. Missing or modified bindings block export. Relink the source before retrying. Synthetic input is limited to explicit demo projects or --synthetic.
 
 ## Editing and export
 
+- Draw opaque source masks in Stage. redactionMasks uses normalized x, y, width and height before crop, zoom and blur. Times are source milliseconds with conservative boundary coverage. Check compressed edges, captions, keys, audio and webcam separately. Project files and interchange exports can expose the unmasked original.
 - The spring solver integrates at 120 Hz and drives a shared per-frame stage with cursor, clicks, window framing, shadows, motion blur, webcam PiP, keystrokes and captions.
 - Auto Silence Cut intersects the active clips with silence ranges and restores a pre-cut snapshot. Single-clip mute produces silent audio.
 - Browser WebCodecs export writes 30 fps VP9 WebM previews up to 1280 pixels on the long edge with Opus when audio is available.
@@ -23,7 +24,7 @@ Local Studio stores projects in .screenforge/projects.sqlite and original media 
 
 ## Commands
 
-    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge --version
-    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge studio --port 4190
+    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge --version
+    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge studio --port 4190
     screenforge render edit.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30
     screenforge mcp

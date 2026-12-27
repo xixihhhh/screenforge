@@ -163,6 +163,13 @@ export function ExportDrawer({
         </div>
 
         <div className="drawer-body">
+          {!!project.redactionMasks?.length && (
+            <div className="card-block mask-guidance" role="note" data-testid="mask-export-note">
+              {locale === "zh"
+                ? "遮挡会写入渲染成片。原片、工程和剪辑清单仍可包含未遮挡内容。分享前请另查字幕、快捷键、摄像头和声音。"
+                : "Masks are baked into rendered video. Original media, project files and edit lists can expose the source. Review captions, shortcuts, webcam and audio separately."}
+            </div>
+          )}
           {/* 1. Offline Browser WebM Export */}
           <div className="card-block">
             <div className="section-label">

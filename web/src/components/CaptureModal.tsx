@@ -9,6 +9,8 @@ import {
   createDemoProject,
   detectSilenceFromSamples,
   generateAutoZoom,
+  isShortcutKey,
+  safeCursorEvents,
   normalizeProject,
   parseCursorTrack,
 } from "../../../src/browser-engine.js";
@@ -32,7 +34,7 @@ async function readVideoInfo(blob: Blob) {
 
 export async function videoImport(file: File, pendingTrack?: CursorTrack | null): Promise<ImportedCapturePayload> {
   const source = await readVideoInfo(file);
-  const track = pendingTrack ?? {
+  const track = pendingTrack ? { ...pendingTrack, durationMs: source.durationMs, events: safeCursorEvents(pendingTrack.events, source.durationMs) } : {
     version: "1.0" as const,
     sourceWidth: source.width, sourceHeight: source.height, durationMs: source.durationMs, events: [],
   };
@@ -101,8 +103,15 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
   // Capture live cursor/click/keystroke telemetry while recording
   useEffect(() => {
     if (!recording) return;
+    // Filter before buffering. A stop mousedown precedes the click handler,
+    // and a hover over the recorder could otherwise produce a dwell zoom.
+    const ignore = (event: Event) =>
+      screenRecorderRef.current?.state !== "recording" ||
+      document.hidden || event.composedPath().some((element) => element instanceof Element &&
+        element.matches("[data-capture-controls], input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]"));
     let lastMove = 0;
     const onMove = (e: MouseEvent) => {
+      if (ignore(e)) return;
       const now = performance.now();
       if (now - lastMove < 50) return;
       lastMove = now;
@@ -114,6 +123,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       });
     };
     const onClick = (e: MouseEvent) => {
+      if (ignore(e)) return;
       eventsRef.current.push({
         tMs: Math.max(0, Math.round(performance.now() - startTimeRef.current)),
         kind: "click",
@@ -123,12 +133,14 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       });
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
+      if (ignore(e) || e.repeat || e.isComposing || e.getModifierState("AltGraph")) return;
+      const modifiers = collectModifiers(e);
+      if (!isShortcutKey(e.key, modifiers)) return;
       eventsRef.current.push({
         tMs: Math.max(0, Math.round(performance.now() - startTimeRef.current)),
         kind: "keydown",
         key: e.key,
-        modifiers: collectModifiers(e),
+        modifiers,
       });
     };
     window.addEventListener("mousemove", onMove, { passive: true });
@@ -194,7 +206,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       sourceWidth: width,
       sourceHeight: height,
       durationMs,
-      events: eventsRef.current,
+      events: safeCursorEvents(eventsRef.current, durationMs),
     };
     const autoZoom = generateAutoZoom(cursorTrack, {
       minScale: 1.65,
@@ -380,7 +392,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.captureModalTitle}>
+    <div className="modal-backdrop" data-capture-controls role="dialog" aria-modal="true" aria-label={t.captureModalTitle}>
       <div className="modal-card">
         <div className="modal-header">
           <strong style={{ fontSize: 14 }}>{t.captureModalTitle}</strong>
@@ -394,6 +406,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
             <button
               type="button"
               style={{ flex: 1 }}
+              disabled={recording || busy}
               className={`seg-btn${tab === "record" ? " active" : ""}`}
               onClick={() => setTab("record")}
             >
@@ -402,6 +415,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
             <button
               type="button"
               style={{ flex: 1 }}
+              disabled={recording || busy}
               className={`seg-btn${tab === "import" ? " active" : ""}`}
               onClick={() => setTab("import")}
             >

@@ -1339,3 +1339,24 @@ input[type="range"]::-webkit-slider-thumb {
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-md);
 }
+
+.mask-selection {
+  position: absolute;
+  cursor: crosshair;
+  outline: 1px dashed var(--amber);
+  touch-action: none;
+}
+.mask-selection span {
+  position: absolute;
+  background: #000;
+  outline: 1px solid var(--amber);
+  pointer-events: none;
+}
+.mask-guidance, .mask-row { color: var(--ink-secondary); font-size: 12px; line-height: 1.5; }
+.mask-guidance { display: grid; gap: 8px; color: var(--amber); }
+.mask-row summary { cursor: pointer; padding: 5px 0; }
+.mask-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 5px 0 10px; }
+.mask-fields input {
+  width: 100%; border: 1px solid var(--rule); border-radius: 5px;
+  background: #121620; color: var(--ink-primary); padding: 5px;
+}

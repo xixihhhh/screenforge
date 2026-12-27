@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import {
   type CameraFrameState,
+  type RedactionMask,
   type CameraTrackEvaluator,
   type ScreenForgeProject,
   clamp,
@@ -9,7 +10,8 @@ import {
   resolveOutputDimensions,
 } from "../../../src/browser-engine.js";
 import { type Locale, MESSAGES, formatTimecode } from "../i18n.js";
-import { type StageFrameLayout, renderStageFrame } from "../canvas/stage-renderer.js";
+import { MaskSelection } from "./SourceMasks.js";
+import { type StageFrameLayout, computeStageLayout, renderStageFrame } from "../canvas/stage-renderer.js";
 
 interface CinemaStageProps {
   locale: Locale;
@@ -24,6 +26,8 @@ interface CinemaStageProps {
   webcamEl: HTMLVideoElement | null;
   wallpaperImg: HTMLImageElement | null;
   selectedZoomId: string | null;
+  selectingMask: boolean;
+  onAddMask: (mask: RedactionMask) => void;
   onTogglePlay: () => void;
   onSeek: (ms: number) => void;
   onChangeRate: (rate: number) => void;
@@ -49,6 +53,8 @@ export function CinemaStage({
   webcamEl,
   wallpaperImg,
   selectedZoomId,
+  selectingMask,
+  onAddMask,
   onTogglePlay,
   onSeek,
   onChangeRate,
@@ -62,6 +68,18 @@ export function CinemaStage({
 }: CinemaStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastLayoutRef = useRef<StageFrameLayout | null>(null);
+  const presented = useRef<number | null>(null);
+  useEffect(() => {
+    presented.current = null;
+    if (!videoEl?.requestVideoFrameCallback || !project.redactionMasks?.length) return;
+    let request: number;
+    const track = (_now: number, frame: VideoFrameCallbackMetadata) => {
+      presented.current = frame.mediaTime * 1000;
+      request = videoEl.requestVideoFrameCallback(track);
+    };
+    request = videoEl.requestVideoFrameCallback(track);
+    return () => videoEl.cancelVideoFrameCallback(request);
+  }, [videoEl, project.redactionMasks]);
   const t = MESSAGES[locale];
 
   const durationMs = getTimelineDurationMs(project);
@@ -99,7 +117,8 @@ export function CinemaStage({
     const draw = () => {
       lastLayoutRef.current = renderStageFrame(
         ctx, project, frame, previewDim.width, previewDim.height,
-        { videoEl, webcamEl, wallpaperImg },
+        { videoEl, webcamEl, wallpaperImg, sourceSample: presented.current == null ? undefined :
+          { startMs: presented.current, endMs: presented.current } },
       );
     };
     draw();
@@ -147,6 +166,8 @@ export function CinemaStage({
             title={selectedZoomId ? t.focusTip : undefined}
           />
 
+          {selectingMask && <MaskSelection frame={frame} width={previewDim.width} height={previewDim.height}
+            layout={computeStageLayout(project, previewDim.width, previewDim.height)} onAdd={onAddMask} />}
           <div className="stage-hud-overlay">
             <div className="telemetry-chip">
               <span

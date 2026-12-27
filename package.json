@@ -1,6 +1,7 @@
 {
   "name": "screenforge",
-  "version": "0.2.0",
+  "mcpName": "io.github.xixihhhh/screenforge",
+  "version": "0.3.0",
   "description": "Open-source cross-platform Screen Studio — multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML & 4K FFmpeg renderer.",
   "type": "module",
   "license": "MIT",
@@ -53,6 +54,7 @@
     "dist",
     "docs",
     "skills",
+    "server.json",
     "README.md",
     "README.zh-CN.md",
     "LICENSE"

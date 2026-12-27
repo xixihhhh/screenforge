@@ -3,20 +3,39 @@
 import { spawn } from "node:child_process";
 import { createCanvas, ImageData, loadImage, type Canvas } from "@napi-rs/canvas";
 import { iterateCameraFrames } from "../engine/spring-camera.js";
-import type { ScreenForgeProject } from "../types/project.js";
+import { validateRedactionMasks, type RedactionMask, type ScreenForgeProject } from "../types/project.js";
 import type { CompiledFfmpegPlan } from "./ffmpeg-plan.js";
-import { renderStageFrame } from "./stage-renderer.js";
+import { renderStageFrame, sourceMaskBounds } from "./stage-renderer.js";
 
 export interface DecodeSource {
   path: string;
   width: number;
   height: number;
   durationSec: number;
+  fps?: number;
 }
 
 export interface StageInputs {
   video?: DecodeSource;
   webcam?: DecodeSource;
+}
+
+// A fractional seek can start on the next source frame. Resampling can then
+// duplicate that frame or pull it earlier than the camera clock predicts.
+// Apply timed masks to the original presentation timestamps before setpts,
+// fps, scale or tpad. Missing timestamps default to masked.
+function timedMasks(source: DecodeSource, project: ScreenForgeProject): string[] {
+  validateRedactionMasks(project.redactionMasks);
+  const timed = (project.redactionMasks ?? []).filter(m => m.startMs !== undefined || m.endMs !== undefined);
+  if (!timed.length) return [];
+  const guard = 1 / Math.max(1, source.fps || project.source.fps || 1);
+  return ["format=rgba", ...timed.map((m: RedactionMask) => {
+    const { x, y, width, height } = sourceMaskBounds(m, source.width, source.height);
+    const first = Math.max(0, (m.startMs ?? 0) / 1000 - guard);
+    const last = m.endMs === undefined ? "inf" : (m.endMs / 1000 + guard).toFixed(9);
+    const color = (m.color ?? "#000000").slice(1);
+    return `drawbox=x=${x}:y=${y}:w=${width}:h=${height}:color=0x${color}:t=fill:replace=1:enable='isnan(t)+between(t,${first.toFixed(9)},${last})'`;
+  })];
 }
 
 async function* decodeClip(
@@ -26,6 +45,7 @@ async function* decodeClip(
   speed: number,
   fps: number,
   frames: number,
+  beforeRetiming: string[],
 ): AsyncGenerator<Canvas> {
   const { width, height } = source;
   const surface = createCanvas(width, height);
@@ -34,8 +54,10 @@ async function* decodeClip(
   const bytes = Buffer.from(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
   const child = spawn(ffmpegBin, [
     "-nostdin", "-hide_banner", "-loglevel", "error",
+    ...(beforeRetiming.length ? ["-copyts", "-start_at_zero"] : []),
     "-ss", (sourceMs / 1000).toFixed(6), "-i", source.path, "-map", "0:v:0", "-an",
-    "-vf", `setpts=(PTS-STARTPTS)/${speed},fps=${fps},scale=${width}:${height},tpad=stop_mode=clone:stop_duration=1`,
+    "-vf", [...beforeRetiming, `setpts=(PTS-STARTPTS)/${speed}`, `fps=${fps}`, `scale=${width}:${height}`,
+      "tpad=stop_mode=clone:stop_duration=1"].join(","),
     "-frames:v", String(frames), "-pix_fmt", "rgba", "-threads", "2", "-f", "rawvideo", "pipe:1",
   ], { stdio: ["ignore", "pipe", "pipe"] });
   let error = "";
@@ -80,6 +102,7 @@ async function* decodeTimeline(
   fps: number,
   isWebcam = false,
 ): AsyncGenerator<Canvas | null> {
+  const beforeRetiming = isWebcam ? [] : timedMasks(source, project);
   let cursor = 0;
   for (const seg of [...project.videoSegments].sort((a, b) => a.startMs - b.startMs)) {
     const first = Math.ceil(seg.startMs * fps / 1000);
@@ -92,7 +115,7 @@ async function* decodeTimeline(
     if (isWebcam && source.durationSec > 0) {
       frames = Math.min(frames, Math.max(0, Math.ceil((source.durationSec - sourceMs / 1000) * fps / seg.speed)));
     }
-    if (frames > 0) yield* decodeClip(ffmpegBin, source, sourceMs, seg.speed, fps, frames);
+    if (frames > 0) yield* decodeClip(ffmpegBin, source, sourceMs, seg.speed, fps, frames, beforeRetiming);
     cursor = first + frames;
     while (cursor < end) { cursor++; yield null; }
   }

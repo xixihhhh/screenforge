@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AspectRatio,
   type MediaKind,
+  type RedactionMask,
   mapTimelineToSourceMs,
   type ProjectSummary,
   type ScreenForgeProject,
@@ -71,13 +72,14 @@ export function App() {
   );
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>("stage");
   const [mobilePane, setMobilePane] = useState<MobilePane>("timeline");
+  const [selectingMask, setSelectingMask] = useState(false);
   const [showCaptureModal, setShowCaptureModal] = useState(false);
   const [showExportDrawer, setShowExportDrawer] = useState(false);
 
   const [health, setHealth] = useState<StudioHealth>({
     ok: true,
     name: "screenforge",
-    version: "0.2.0",
+    version: "0.3.0",
     mode: "browser-offline",
     ffmpegAvailable: false,
   });
@@ -121,6 +123,7 @@ export function App() {
     urls: Partial<Record<MediaKind, string>> = {}) => {
     setIsPlaying(false);
     setMediaError("");
+    setSelectingMask(false);
     setLocalUrls(urls);
     setMissing(missingMedia);
     setHistory(createHistoryState(loaded));
@@ -320,6 +323,11 @@ export function App() {
   // Global NLE Keyboard Shortcuts (`Space`, `J/K/L`, `S`, `Z`, `⌘Z`, `⇧⌘Z`, `Delete`, `←/→`)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (showCaptureModal || showExportDrawer) return;
+      if (selectingMask) {
+        if (e.key === "Escape") setSelectingMask(false);
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -381,7 +389,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSplit, handleAddZoom, project, selectedZoomId]);
+  }, [handleSplit, handleAddZoom, project, selectedZoomId, showCaptureModal, showExportDrawer, selectingMask]);
 
   const handleUploadWallpaper = (file: File) => {
     const reader = new FileReader();
@@ -414,7 +422,13 @@ export function App() {
     }
   };
 
+  const changeMasks = (redactionMasks: RedactionMask[]) => {
+    setSelectingMask(false);
+    setHistory(h => commitProjectEdit(h, p => ({ ...p, redactionMasks })));
+  };
+
   const handleMobileTab = (pane: MobilePane) => {
+    if (pane !== "stage") setSelectingMask(false);
     setMobilePane(pane);
     if (pane === "stage") setInspectorTab("stage");
     if (pane === "zoom") setInspectorTab("zoom");
@@ -493,7 +507,9 @@ export function App() {
           webcamEl={webcamEl}
           wallpaperImg={wallpaperImg}
           selectedZoomId={selectedZoomId}
-          onTogglePlay={() => setIsPlaying((v) => !v)}
+          selectingMask={selectingMask}
+          onAddMask={mask => changeMasks([...(project.redactionMasks ?? []), mask])}
+          onTogglePlay={() => { setSelectingMask(false); setIsPlaying((v) => !v); }}
           onSeek={(ms) => setPlayheadMs(clampPlayhead(project, ms))}
           onChangeRate={(rate) => setPlaybackRate(rate)}
           onSplit={handleSplit}
@@ -517,7 +533,10 @@ export function App() {
           selectedZoomId={selectedZoomId}
           selectedSegmentId={selectedSegmentId}
           mobileHidden={mobilePane === "timeline"}
-          onChangeTab={setInspectorTab}
+          selectingMask={selectingMask}
+          onToggleMask={() => { setIsPlaying(false); setSelectingMask(active => !active); }}
+          onMasksChange={changeMasks}
+          onChangeTab={tab => { setSelectingMask(false); setInspectorTab(tab); }}
           onUpdateStage={(patch) =>
             setHistory((h) => commitProjectEdit(h, (p) => updateStageStyle(p, patch)))
           }

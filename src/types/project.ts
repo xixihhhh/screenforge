@@ -3,7 +3,9 @@
  * 100% browser-safe — zero Node-only imports.
  */
 
-export const SCREENFORGE_VERSION = "0.2.0";
+import { safeCursorEvents } from "../engine/cursor-privacy.js";
+
+export const SCREENFORGE_VERSION = "0.3.0";
 export const SCREENFORGE_SCHEMA_VERSION = "1.0" as const;
 
 export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:3";
@@ -319,6 +321,44 @@ export interface MediaSourceRef {
   syntheticDemo?: boolean;
 }
 
+/** Fractions of the uncropped video frame, before spring zoom or motion blur.
+ * Times refer to the source in milliseconds, with an exclusive end. Omitted
+ * times cover the whole recording. Colors must be completely opaque. */
+export interface RedactionMask {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  startMs?: number;
+  endMs?: number;
+  color?: string;
+}
+
+export function validateRedactionMasks(raw: unknown): asserts raw is RedactionMask[] | undefined {
+  if (raw === undefined) return;
+  if (!Array.isArray(raw)) throw new Error("Source masks must be a list.");
+  const ids = new Set<string>();
+  for (const [index, mask] of raw.entries()) {
+    const label = `Source mask ${index + 1}`;
+    if (!mask || typeof mask.id !== "string" || !mask.id.trim() || ids.has(mask.id)) {
+      throw new Error(`${label} needs a unique ID.`);
+    }
+    ids.add(mask.id);
+    const { x, y, width, height, startMs = 0, endMs, color } = mask;
+    if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0 ||
+        x + width > 1 + 1e-12 || y + height > 1 + 1e-12 || x >= 1 || y >= 1) {
+      throw new Error(`${label} must cover a nonempty rectangle inside the source video.`);
+    }
+    if (!Number.isFinite(startMs) || startMs < 0 || (endMs !== undefined && (!Number.isFinite(endMs) || endMs <= startMs))) {
+      throw new Error(`${label} needs a valid source time range.`);
+    }
+    if (color !== undefined && (typeof color !== "string" || !/^#[a-f0-9]{6}$/i.test(color))) {
+      throw new Error(`${label} needs an opaque six-digit hex color.`);
+    }
+  }
+}
+
 export interface ScreenForgeProject {
   schemaVersion: typeof SCREENFORGE_SCHEMA_VERSION;
   id: string;
@@ -327,6 +367,7 @@ export interface ScreenForgeProject {
   createdAt: string;
   updatedAt: string;
   source: MediaSourceRef;
+  redactionMasks?: RedactionMask[];
   stage: StageStyle;
   videoSegments: VideoSegment[];
   zoomClips: ZoomClip[];
@@ -467,6 +508,8 @@ export function validateProject(raw: unknown): ProjectValidationResult {
       }
     }
   }
+  try { validateRedactionMasks(obj.redactionMasks); }
+  catch (error) { errors.push((error as Error).message); }
   if (!obj.stage || typeof obj.stage !== "object") {
     errors.push("Project 'stage' styling object is required.");
   }
@@ -483,6 +526,8 @@ export function validateProject(raw: unknown): ProjectValidationResult {
 }
 
 export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForgeProject {
+  // A malformed mask cannot be silently dropped during an import or export.
+  validateRedactionMasks(input.redactionMasks);
   const now = new Date().toISOString();
   const durationMs = Math.max(1, Math.round(input.source?.durationMs ?? 16000));
   const width = Math.max(1, Math.round(input.source?.width ?? 1920));
@@ -601,13 +646,16 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
       : {}),
   };
 
+  const reportedMs = input.cursorTrack?.durationMs;
+  const trackMs = reportedMs !== undefined && Number.isFinite(reportedMs) && reportedMs >= 0
+    ? Math.min(durationMs, reportedMs) : durationMs;
   const cursorTrack: CursorTrack = {
     version: "1.0",
     sourceWidth: input.cursorTrack?.sourceWidth ?? width,
     sourceHeight: input.cursorTrack?.sourceHeight ?? height,
-    durationMs: input.cursorTrack?.durationMs ?? durationMs,
+    durationMs: trackMs,
     events: Array.isArray(input.cursorTrack?.events)
-      ? [...input.cursorTrack.events].sort((a, b) => a.tMs - b.tMs)
+      ? safeCursorEvents(input.cursorTrack.events, trackMs)
       : [],
   };
 
@@ -626,6 +674,9 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
       durationMs,
     },
     stage,
+    redactionMasks: (input.redactionMasks ?? []).map(({ id, x, y, width, height, startMs, endMs, color }) => ({
+      id, x, y, width, height, startMs, endMs, color,
+    })),
     videoSegments,
     zoomClips,
     webcam,

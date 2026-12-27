@@ -17,6 +17,7 @@ export {
   defaultStageStyle,
   defaultWebcamTrack,
   validateProject,
+  validateRedactionMasks,
   normalizeProject,
 } from "./types/project.js";
 
@@ -48,6 +49,7 @@ export type {
   MediaKind,
   MediaSourceRef,
   ScreenForgeProject,
+  RedactionMask,
   ProjectSummary,
   ProjectValidationResult,
 } from "./types/project.js";
@@ -93,6 +95,8 @@ export type {
   CameraFrameState,
   CameraTrackEvaluator,
 } from "./engine/spring-camera.js";
+
+export { isShortcutKey, safeCursorEvents } from "./engine/cursor-privacy.js";
 
 export {
   formatKeySymbol,
@@ -156,3 +160,5 @@ export type {
   FfmpegPassSpec,
   CompiledFfmpegPlan,
 } from "./render/ffmpeg-plan.js";
+
+export { sourceMaskBounds, renderStageFrame, computeStageLayout } from "./render/stage-renderer.js";

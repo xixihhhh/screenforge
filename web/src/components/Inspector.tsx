@@ -1,7 +1,9 @@
+import { SourceMasks } from "./SourceMasks.js";
 import { useMemo, useRef } from "react";
 import {
   SPRING_PRESETS,
   type ScreenForgeProject,
+  type RedactionMask,
   type SpringPreset,
   type StageStyle,
   WALLPAPER_PRESETS,
@@ -26,6 +28,9 @@ interface InspectorProps {
   selectedSegmentId: string | null;
   mobileHidden?: boolean;
   onChangeTab: (tab: InspectorTabId) => void;
+  selectingMask: boolean;
+  onToggleMask: () => void;
+  onMasksChange: (masks: RedactionMask[]) => void;
   onUpdateStage: (patch: Partial<StageStyle>) => void;
   onUploadWallpaper: (file: File) => void;
   onSelectZoom: (id: string) => void;
@@ -93,6 +98,9 @@ export function Inspector({
   selectedSegmentId,
   mobileHidden,
   onChangeTab,
+  selectingMask,
+  onToggleMask,
+  onMasksChange,
   onUpdateStage,
   onUploadWallpaper,
   onSelectZoom,
@@ -152,6 +160,8 @@ export function Inspector({
       <div className="inspector-body">
         {activeTab === "stage" && (
           <>
+            <SourceMasks project={project} locale={locale} selecting={selectingMask}
+              onToggle={onToggleMask} onChange={onMasksChange} />
             <div className="field-section">
               <div className="section-label">
                 <span>{t.wallpaperHeading}</span>

@@ -82,7 +82,7 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "generate_auto_zoom",
     description:
-      "Cluster raw `.cursor-track.json` move/click/scroll/keydown telemetry into non-overlapping editable Zoom Clips and grouped Keystroke HUD Badges (⌘K, ⇧⌘P, ↵).",
+      "Cluster raw `.cursor-track.json` move/click/scroll/keydown telemetry into non-overlapping editable Zoom Clips and grouped Keystroke HUD Badges (⌘K, ⇧⌘P, ⌘↵).",
     inputSchema: {
       type: "object",
       properties: {

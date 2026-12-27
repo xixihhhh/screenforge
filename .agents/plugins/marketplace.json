@@ -1,0 +1,37 @@
+{
+  "name": "screenforge",
+  "interface": {
+    "displayName": "ScreenForge"
+  },
+  "owner": {
+    "name": "xixihhhh",
+    "url": "https://github.com/xixihhhh"
+  },
+  "plugins": [
+    {
+      "name": "screenforge",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Media",
+      "description": "Plan and render screen demos with spring zoom, source masks and offline media tools.",
+      "version": "0.3.0",
+      "skills": [
+        "./skills/screenforge"
+      ],
+      "mcpServers": {
+        "screenforge": {
+          "command": "screenforge",
+          "args": [
+            "mcp"
+          ]
+        }
+      }
+    }
+  ]
+}

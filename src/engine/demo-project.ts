@@ -3,7 +3,7 @@
  *
  * Delivers an immediate cinema-grade Screen Studio walkthrough on first launch:
  * - High-density realistic cursor path with subtle hand jitter (smoothed by spring physics!)
- * - Click hotspots & `⌘K`, `⇧⌘P`, `↵` shortcut telemetry -> auto-zoom & keystroke HUD
+ * - Click hotspots & `⌘K`, `⇧⌘P`, `⌘↵` shortcut telemetry -> auto-zoom & keystroke HUD
  * - Synthetic speech PCM waveform with 2 deliberate dead-air pauses (`4.1s–5.4s`, `10.2s–11.7s`)
  * - 4 synchronized subtitle cues + Webcam PiP + Alpine Slate editorial stage.
  *
@@ -111,6 +111,7 @@ export function createDemoCursorTrack(durationMs = DEMO_DURATION_MS): CursorTrac
       x: 0.49,
       y: 0.34,
       key: "Enter",
+      modifiers: ["Meta"],
       label: "Confirm Pipeline",
     },
     // Beat 2: Spring Physics Inspector & Telemetry Drilldown

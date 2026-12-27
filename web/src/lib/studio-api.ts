@@ -47,7 +47,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: "screenforge",
-        version: "0.2.0",
+        version: "0.3.0",
         mode: "browser-offline",
         ffmpegAvailable: false,
       };
@@ -57,7 +57,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: data.name ?? "screenforge",
-        version: data.version ?? "0.2.0",
+        version: data.version ?? "0.3.0",
         mode: "local-studio",
         ffmpegAvailable: Boolean(data.ffmpegAvailable),
         ffmpegVersion: data.ffmpegVersion ?? null,
@@ -70,7 +70,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
   return {
     ok: true,
     name: "screenforge",
-    version: "0.2.0",
+    version: "0.3.0",
     mode: "browser-offline",
     ffmpegAvailable: false,
   };

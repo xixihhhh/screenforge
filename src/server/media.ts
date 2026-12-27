@@ -70,6 +70,9 @@ export function bindMedia(project: ScreenForgeProject, kind: MediaKind, asset: M
   const source = { ...project.source, assets: { ...project.source.assets, [kind]: asset } };
   const next = { ...project, source, updatedAt: new Date().toISOString() };
   const { probe, assetId, path } = asset;
+  if (kind === "video" && project.redactionMasks?.length && project.source.assetId && project.source.assetId !== assetId) {
+    throw new Error("This video differs from the masked original. Import it as a new project and review the regions.");
+  }
   if (kind === "webcam") {
     source.webcamAssetId = assetId;
     source.webcamPath = path;

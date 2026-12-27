@@ -14,6 +14,8 @@
 import type { CameraFrameState } from "../engine/spring-camera.js";
 import {
   type ScreenForgeProject,
+  type RedactionMask,
+  validateRedactionMasks,
   WALLPAPER_PRESETS,
   clamp,
 } from "../types/project.js";
@@ -30,7 +32,83 @@ function sourceSize(source?: VideoSource | null) {
   return { width: source.width, height: source.height };
 }
 
+// One native-size source surface per output canvas. The original media is
+// never modified. Every sample (main and both trails) reads the same opaque
+// result, avoiding edge leaks from filtering or a trail's shifted viewport.
+const sourceSurfaces = new WeakMap<CanvasRenderingContext2D, CanvasRenderingContext2D>();
+
+function sourceSurface(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const existing = sourceSurfaces.get(ctx);
+  if (existing && existing.canvas.width === width && existing.canvas.height === height) return existing;
+  // Browser canvas, or the caller's compatible native Canvas2D implementation.
+  const canvas = ctx.canvas.ownerDocument
+    ? ctx.canvas.ownerDocument.createElement("canvas")
+    : new (ctx.canvas.constructor as new (w: number, h: number) => HTMLCanvasElement)(width, height);
+  canvas.width = width;
+  canvas.height = height;
+  const surface = canvas.getContext("2d");
+  if (!surface) throw new Error("Cannot prepare the masked frame. Rendering stopped.");
+  sourceSurfaces.set(ctx, surface);
+  return surface;
+}
+
+/** Outward rounding covers every pixel touched by a fractional selection. */
+export function sourceMaskBounds(mask: RedactionMask, width: number, height: number) {
+  const left = Math.floor(mask.x * width);
+  const top = Math.floor(mask.y * height);
+  const right = Math.min(width, Math.ceil((mask.x + mask.width) * width));
+  const bottom = Math.min(height, Math.ceil((mask.y + mask.height) * height));
+  return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
+}
+
+function maskedSource(
+  ctx: CanvasRenderingContext2D, project: ScreenForgeProject, sourceMs: number,
+  video: VideoSource | null | undefined, sample?: { startMs: number; endMs: number },
+): VideoSource | null | undefined {
+  const masks = project.redactionMasks;
+  validateRedactionMasks(masks);
+  if (!masks?.length) return video;
+  if (!Number.isFinite(sourceMs)) throw new Error("Cannot determine source time for masking.");
+  // Treat uncertain samples as an interval, not a rounded point. Preview
+  // elements can lag the playhead during scrubs. Cover all masks while seeking.
+  const element = video && "videoWidth" in video ? video : null;
+  const current = element ? element.currentTime * 1000 : sourceMs;
+  const guard = video ? 1000 / Math.max(1, project.source.fps || 1) : 0;
+  const from = Math.min(sourceMs, current, sample?.startMs ?? sourceMs) - guard;
+  const to = Math.max(sourceMs, current, sample?.endMs ?? sourceMs) + guard;
+  const uncertain = element?.seeking || !Number.isFinite(from) || !Number.isFinite(to);
+  const active = masks.filter((mask) => uncertain ||
+    (to >= (mask.startMs ?? 0) && from < (mask.endMs ?? Infinity)));
+  if (!active.length) return video;
+
+  const size = sourceSize(video);
+  const synthetic = project.source.syntheticDemo && !project.source.videoPath;
+  if (!size && !synthetic) return null;
+  const width = size?.width ?? 1920;
+  const height = size?.height ?? 1080;
+  const surface = sourceSurface(ctx, width, height);
+  surface.save();
+  try {
+    surface.resetTransform();
+    surface.globalAlpha = 1;
+    surface.globalCompositeOperation = "source-over";
+    surface.clearRect(0, 0, width, height);
+    if (video && size) surface.drawImage(video, 0, 0);
+    else drawSyntheticSaasScreen(surface, width, height, sourceMs);
+    for (const mask of active) {
+      const rect = sourceMaskBounds(mask, width, height);
+      surface.fillStyle = mask.color ?? "#000000";
+      surface.fillRect(rect.x, rect.y, rect.width, rect.height);
+    }
+  } finally {
+    surface.restore();
+  }
+  return surface.canvas;
+}
+
 export interface StageMediaSources {
+  /** Decoded source-frame interval when known (before speed changes). */
+  sourceSample?: { startMs: number; endMs: number };
   videoEl?: VideoSource | null;
   webcamEl?: VideoSource | null;
   wallpaperImg?: HTMLImageElement | null;
@@ -590,11 +668,11 @@ export function renderStageFrame(
   ctx.clip();
 
   const { viewport } = frame;
+  const videoEl = maskedSource(ctx, project, frame.sourceMs, media.videoEl, media.sourceSample);
+  const source = sourceSize(videoEl);
   const drawSourcePass = (offsetXNorm: number, offsetYNorm: number, alpha: number) => {
     ctx.save();
     ctx.globalAlpha = alpha;
-    const videoEl = media.videoEl;
-    const source = sourceSize(videoEl);
     if (videoEl && source) {
       const { width: vw, height: vh } = source;
       const sx = clamp(viewport.x + offsetXNorm, 0, 1 - viewport.width) * vw;

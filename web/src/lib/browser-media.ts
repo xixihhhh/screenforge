@@ -1,5 +1,5 @@
 import {
-  MP4, WEBM, WAVE, FLAC, OGG, MP3, ADTS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSource,
+  MP4, WEBM, WAVE, FLAC, OGG, MP3, ADTS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSource, CanvasSink, type WrappedCanvas,
   Input, Output, UrlSource, WebMOutputFormat,
 } from "mediabunny";
 import {
@@ -136,15 +136,28 @@ export async function renderBrowserWebM(
   let main: HTMLVideoElement | null = null;
   let camera: HTMLVideoElement | null = null;
   let input: Input | undefined;
+  let timedInput: Input | undefined;
+  let samples: AsyncGenerator<WrappedCanvas | null, void> | undefined;
+  const openInput = async (url: string) => new Input({ formats, source: url.startsWith("blob:")
+    ? new BlobSource(await (await fetch(url)).blob())
+    : new UrlSource(new URL(url, location.href)) });
   try {
     if (media.videoEl) main = await openDecoder(media.videoEl);
     if (media.webcamEl && project.webcam.enabled) camera = await openDecoder(media.webcamEl);
     const audioUrl = media.audioUrl || main?.src;
-    if (audioUrl) {
-      const source = audioUrl.startsWith("blob:")
-        ? new BlobSource(await (await fetch(audioUrl)).blob())
-        : new UrlSource(new URL(audioUrl, location.href));
-      input = new Input({ formats, source });
+    if (audioUrl) input = await openInput(audioUrl);
+    if (main && project.redactionMasks?.some(m => m.startMs !== undefined || m.endMs !== undefined)) {
+      // Seeking an HTML video returns a picture, but not the timestamp of
+      // the selected sample. For timed masks keep the actual source interval
+      // alongside the decoded pixels, including variable-rate recordings.
+      timedInput = main.src === audioUrl ? input : await openInput(main.src);
+      const videoTrack = await timedInput?.getPrimaryVideoTrack();
+      if (!videoTrack) throw new Error("Cannot check frame timing for source masks. Use local FFmpeg export.");
+      const first = await videoTrack.getFirstTimestamp();
+      function* times() {
+        for (let i = 0; i < total; i++) yield Math.max(first, evaluator.at(i * 1000 / fps).sourceMs / 1000);
+      }
+      samples = new CanvasSink(videoTrack, { poolSize: 2 }).canvasesAtTimestamps(times());
     }
     const track = await input?.getPrimaryAudioTrack();
     if (!track && (media.audioUrl || project.source.assets?.video?.probe.hasAudio)) {
@@ -162,12 +175,18 @@ export async function renderBrowserWebM(
       if (i % fps === 0 && audio && sink) {
         await audio.add(await mixAudioBlock(project, sink, channels, time, Math.min(time + 1, duration)));
       }
-      const video = main && await seekFrame(main, frame.sourceMs);
+      const decoded = samples && (await samples.next()).value;
+      if (samples && !decoded) throw new Error("Cannot confirm a masked frame. Try local FFmpeg export.");
+      const video = !samples && main ? await seekFrame(main, frame.sourceMs) : null;
+      const sourceSample = decoded ? {
+        startMs: decoded.timestamp * 1000, endMs: (decoded.timestamp + decoded.duration) * 1000,
+      } : undefined;
       let webcam: ImageBitmap | null = null;
       try {
         if (camera && frame.sourceMs / 1000 < camera.duration) webcam = await seekFrame(camera, frame.sourceMs);
         renderStageFrame(ctx, project, frame, canvas.width, canvas.height,
-          { videoEl: video, webcamEl: webcam, wallpaperImg: media.wallpaperImg });
+          { videoEl: decoded ? decoded.canvas as HTMLCanvasElement : video, sourceSample,
+            webcamEl: webcam, wallpaperImg: media.wallpaperImg });
         await picture.add(time, Math.min(1 / fps, duration - time));
       } finally {
         video?.close();
@@ -179,6 +198,8 @@ export async function renderBrowserWebM(
     return new Blob([output.target.buffer!], { type: "video/webm" });
   } finally {
     if (output.state !== "finalized") await output.cancel().catch(() => {});
+    await samples?.return();
+    if (timedInput !== input) timedInput?.dispose();
     input?.dispose();
     for (const video of [main, camera]) {
       if (!video) continue;

@@ -86,7 +86,7 @@ describe("Auto-Zoom, Keystroke HUD & Timeline Operations", () => {
     expect(res.zoomClips.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("synthesizes crisp grouped Keystroke HUD badges (⌘K, ⇧⌘P, ↵) and ignores noisy plain typing", () => {
+  it("synthesizes crisp grouped Keystroke HUD badges (⌘K, ⇧⌘P, ⌘↵) and ignores noisy plain typing", () => {
     expect(formatShortcutTokens("k", ["Meta"])).toEqual(["⌘", "K"]);
     expect(formatShortcutTokens("p", ["Meta", "Shift"])).toEqual(["⇧", "⌘", "P"]);
     expect(formatShortcutTokens("Enter", [])).toEqual(["↵"]);
@@ -105,10 +105,10 @@ describe("Auto-Zoom, Keystroke HUD & Timeline Operations", () => {
       ],
     };
     const clips = generateKeystrokeClips(track);
-    expect(clips.length).toBe(3);
+    expect(clips.length).toBe(2);
     expect(clips[0]!.keys).toEqual(["⌘", "K"]);
     expect(clips[1]!.keys).toEqual(["⇧", "⌘", "P"]);
-    expect(clips[2]!.keys).toEqual(["↵"]);
+    expect(clips.some(clip => clip.keys.includes("↵"))).toBe(false);
     // Non-overlapping display windows
     expect(clips[1]!.startMs).toBeGreaterThan(clips[0]!.endMs);
   });

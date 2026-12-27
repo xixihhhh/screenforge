@@ -4,10 +4,11 @@
  * Parses raw `.cursor-track.json` (`move`, `click`, `scroll`, `keydown`),
  * clusters click/typing/dwell hotspots into non-overlapping editable `ZoomClip[]`
  * with smart lead-in/hold/ease-out buffers, and synthesizes grouped
- * Keystroke HUD Badges (`⌘K`, `⇧⌘P`, `↵`).
+ * Keystroke HUD Badges (`⌘K`, `⇧⌘P`, `⌘↵`).
  *
  * 100% browser-safe — zero Node imports.
  */
+import { isShortcutKey, safeCursorEvents } from "./cursor-privacy.js";
 import {
   type CursorEvent,
   type CursorTrack,
@@ -47,7 +48,7 @@ export interface AutoZoomOptions {
   keystrokePosition?: KeystrokePosition;
   /** Minimum display duration for a keystroke HUD pill (ms) */
   keystrokeDisplayMs?: number;
-  /** Include non-shortcut typing keys (default: false — keeps HUD clean for shortcuts & action keys) */
+  /** @deprecated Plain typing is always excluded from telemetry and HUD clips. */
   includePlainTyping?: boolean;
 }
 
@@ -88,21 +89,6 @@ const MODIFIER_SYMBOL: Record<ModifierKey, string> = {
   Alt: "⌥",
   Ctrl: "⌃",
 };
-
-const ACTION_KEYS = new Set([
-  "Enter",
-  "Return",
-  "Escape",
-  "Esc",
-  "Tab",
-  "Space",
-  "Backspace",
-  "Delete",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-]);
 
 export function formatKeySymbol(key: string): string {
   switch (key) {
@@ -164,40 +150,8 @@ export function parseCursorTrack(raw: unknown): CursorTrack {
   const obj = parsed as Record<string, unknown>;
   const rawEvents = Array.isArray(obj.events) ? obj.events : [];
 
-  const events: CursorEvent[] = [];
-  let maxT = 0;
-  for (const item of rawEvents) {
-    if (!item || typeof item !== "object") continue;
-    const e = item as Record<string, unknown>;
-    const kind = e.kind;
-    if (kind !== "move" && kind !== "click" && kind !== "scroll" && kind !== "keydown") {
-      continue;
-    }
-    const tMs = typeof e.tMs === "number" && Number.isFinite(e.tMs) ? Math.max(0, e.tMs) : 0;
-    if (tMs > maxT) maxT = tMs;
-
-    const event: CursorEvent = { tMs, kind };
-    if (typeof e.x === "number" && Number.isFinite(e.x)) event.x = clamp(e.x, 0, 1);
-    if (typeof e.y === "number" && Number.isFinite(e.y)) event.y = clamp(e.y, 0, 1);
-    if (e.button === "left" || e.button === "right" || e.button === "middle") {
-      event.button = e.button;
-    }
-    if (typeof e.deltaX === "number" && Number.isFinite(e.deltaX)) event.deltaX = e.deltaX;
-    if (typeof e.deltaY === "number" && Number.isFinite(e.deltaY)) event.deltaY = e.deltaY;
-    if (typeof e.key === "string" && e.key.length > 0) event.key = e.key;
-    if (Array.isArray(e.modifiers)) {
-      const mods = e.modifiers.filter(
-        (m): m is ModifierKey => m === "Meta" || m === "Ctrl" || m === "Alt" || m === "Shift",
-      );
-      if (mods.length > 0) event.modifiers = mods;
-    }
-    if (typeof e.label === "string" && e.label.trim().length > 0) {
-      event.label = e.label.trim();
-    }
-    events.push(event);
-  }
-
-  events.sort((a, b) => a.tMs - b.tMs);
+  const events = safeCursorEvents(rawEvents, typeof obj.durationMs === "number" && obj.durationMs > 0 ? obj.durationMs : Infinity);
+  const maxT = events.at(-1)?.tMs ?? 0;
 
   const sourceWidth =
     typeof obj.sourceWidth === "number" && obj.sourceWidth > 0 ? Math.round(obj.sourceWidth) : 1920;
@@ -243,7 +197,7 @@ function extractInteractionSignals(
   dwellRadius: number,
 ): RawSignal[] {
   const signals: RawSignal[] = [];
-  const events = track.events;
+  const events = safeCursorEvents(track.events, track.durationMs);
 
   // 1. Explicit clicks & shortcut keydowns
   for (let i = 0; i < events.length; i++) {
@@ -259,9 +213,7 @@ function extractInteractionSignals(
         label: ev.label,
       });
     } else if (ev.kind === "keydown") {
-      const hasMods = Boolean(ev.modifiers && ev.modifiers.length > 0);
-      const isAction = Boolean(ev.key && ACTION_KEYS.has(ev.key));
-      if (hasMods || isAction) {
+      if (isShortcutKey(ev.key, ev.modifiers)) {
         const pos = resolveCursorAtEvent(events, i);
         signals.push({
           tMs: ev.tMs,
@@ -311,7 +263,7 @@ function extractInteractionSignals(
 }
 
 /**
- * Synthesizes crisp grouped Keystroke HUD pills (`⌘K`, `⇧⌘P`, `↵`) from raw telemetry.
+ * Synthesizes crisp grouped Keystroke HUD pills (`⌘K`, `⇧⌘P`, `⌘↵`) from raw telemetry.
  */
 export function generateKeystrokeClips(
   track: CursorTrack,
@@ -319,22 +271,18 @@ export function generateKeystrokeClips(
 ): KeystrokeClip[] {
   const position = options.keystrokePosition ?? "bottom-center";
   const displayMs = clamp(options.keystrokeDisplayMs ?? 1250, 450, 3000);
-  const includePlain = Boolean(options.includePlainTyping);
   const maxMs = Math.max(500, track.durationMs);
 
   const clips: KeystrokeClip[] = [];
-  for (const ev of track.events) {
+  for (const ev of safeCursorEvents(track.events, track.durationMs)) {
     if (ev.kind !== "keydown" || !ev.key) continue;
     const mods = ev.modifiers ?? [];
-    const isShortcut = mods.length > 0 || ACTION_KEYS.has(ev.key);
-    if (!isShortcut && !includePlain) continue;
 
     const tokens = formatShortcutTokens(ev.key, mods);
     if (tokens.length === 0) continue;
 
     const startMs = clamp(Math.round(ev.tMs), 0, maxMs - 200);
     const endMs = clamp(startMs + displayMs, startMs + 200, maxMs);
-    const defaultLabel = ev.label ?? tokens.join(" ");
 
     // Avoid visual clutter: if previous badge overlaps closely, trim previous cleanly
     const prev = clips[clips.length - 1];
@@ -352,9 +300,9 @@ export function generateKeystrokeClips(
       startMs,
       endMs,
       keys: tokens,
-      label: defaultLabel,
+      label: tokens.join(" "),
       position,
-      variant: mods.length > 0 ? "shortcut" : "callout",
+      variant: "shortcut",
     });
   }
 
@@ -504,9 +452,11 @@ export function applyAutoZoomToProject(
   project: ScreenForgeProject,
   options: AutoZoomOptions = {},
 ): { project: ScreenForgeProject; result: AutoZoomResult } {
-  const result = generateAutoZoom(project.cursorTrack, options);
+  const cursorTrack = parseCursorTrack(project.cursorTrack);
+  const result = generateAutoZoom(cursorTrack, options);
   const nextProject: ScreenForgeProject = {
     ...project,
+    cursorTrack,
     updatedAt: new Date().toISOString(),
     zoomClips: result.zoomClips,
     keystrokes: result.keystrokes,

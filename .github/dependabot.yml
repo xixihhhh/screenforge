@@ -5,6 +5,29 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      vite:
+        patterns: ["vite", "@vitejs/plugin-react"]
+    # Migrate the Node 20 build floor, framework peers and compiler together.
+    ignore:
+      - dependency-name: "react"
+        versions: ["19.x"]
+      - dependency-name: "react-dom"
+        versions: ["19.x"]
+      - dependency-name: "@types/react"
+        versions: ["19.x"]
+      - dependency-name: "@types/react-dom"
+        versions: ["19.x"]
+      - dependency-name: "vite"
+        versions: ["7.x", "8.x"]
+      - dependency-name: "@vitejs/plugin-react"
+        versions: ["5.x", "6.x"]
+      - dependency-name: "typescript"
+        versions: ["6.x", "7.x"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

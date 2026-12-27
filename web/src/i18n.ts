@@ -90,7 +90,7 @@ export const MESSAGES = {
     stopRecording: "Stop & Load Timeline",
     recordingActive: "Recording live tracks & pointer telemetry...",
     captureHint:
-      "Uses browser MediaDevices locally. Clicks & shortcuts inside this window are tracked automatically into Zoom & Keystroke tracks.",
+      "Only this page can send clicks and shortcuts. Recorder controls and typed text are excluded. Other tabs and apps record video without input tracking.",
     importVideoLabel: "Import MP4 / WebM Screen Recording",
     importCursorLabel: "Optional .cursor-track.json Telemetry",
     importProjectLabel: "Load .sforge.json Project",
@@ -220,7 +220,7 @@ export const MESSAGES = {
     stopRecording: "停止并载入时间线",
     recordingActive: "正在采集画面与光标/快捷键轨迹...",
     captureHint:
-      "纯本地 MediaDevices 采集，无任何数据上传。录屏期间的点击与快捷键自动生成缩放与按键轨。",
+      "仅采集本页的点击和快捷键，忽略录制控件和普通输入。录制其他标签页或应用时，只能获取画面，无法跟踪其中的操作。",
     importVideoLabel: "导入本地 MP4 / WebM 录屏文件",
     importCursorLabel: "可选导入 .cursor-track.json 光标轨迹",
     importProjectLabel: "打开 .sforge.json 工程文件",

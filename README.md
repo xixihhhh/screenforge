@@ -7,7 +7,7 @@
 Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions, and export on your own machine.
 
 [![Live Studio](https://img.shields.io/badge/Live%20Offline%20Studio-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/)
-[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.2.0)
+[![Release v0.3.0](https://img.shields.io/badge/release-v0.3.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.3.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 
 [Launch Offline Studio](https://xixihhhh.github.io/screenforge/) · [简体中文](README.zh-CN.md) · [Agent Skill](skills/screenforge/SKILL.md) · [Changelog](CHANGELOG.md)
@@ -20,7 +20,7 @@ Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions
 
 ---
 
-## ScreenForge v0.2.0
+## ScreenForge v0.3.0
 
 Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **Space** to try the 16-second synthetic walkthrough. To edit your own recording, choose **Record / Import**, add optional cursor telemetry, webcam video or replacement audio, then select an MP4 or WebM.
 
@@ -33,6 +33,24 @@ Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **S
 The stage samples a 120 Hz spring simulation at each output frame. Preview and local export share the window frame, rounded corners, shadows, velocity-based blur, cursor, click ripples, webcam PiP, keystrokes and captions. Fonts and antialiasing can vary by host. Browser export needs WebCodecs and a browser that decodes the chosen media. Browser rate changes can shift pitch. Use local FFmpeg for pitch-preserving speed changes and larger files.
 
 Capture uses browser permission prompts. System audio depends on the capture surface and browser. Pointer and keyboard events are limited to the Studio page. Import a `.cursor-track.json` file for other applications. This release has no native desktop companion or OS-wide input hooks.
+
+### Hide an area before zooming
+
+In **Stage → Source masks**, select **Draw mask** and drag over the preview. The rectangle stays fixed to the source video as the camera moves. Expand a mask to edit pixel bounds or source times. By default it covers the entire recording. Check the beginning, end and fastest moves in the rendered file. For compressed or highly saturated edges, start with 8 extra source pixels and widen the selection if needed.
+
+Use a top-level `redactionMasks` array in a project. Coordinates are fractions of the original frame from its top-left corner. This example covers the middle quarter of the width from 500 to 1500 ms.
+
+```json
+{
+  "redactionMasks": [
+    { "id": "account", "x": 0.375, "y": 0.4, "width": 0.25, "height": 0.2, "startMs": 500, "endMs": 1500 }
+  ]
+}
+```
+
+The interval uses the source clock, inclusive start and exclusive end. Rendering conservatively covers adjacent samples during seeks, frame-rate conversion and retiming. Optional `color` accepts an opaque six-digit hex value. The compositor replaces the selected pixels before cropping and sampling all motion trails. Local FFmpeg also protects timed regions before retiming. Invalid masks stop processing.
+
+**Only the rendered screen layer is covered.** Keep original recordings, editable projects, FCPXML and source-linked manifests private. Review window titles, captions, webcam, audio, key labels and any moving details separately. Masks are fixed rectangles without tracking. Recheck after replacing media. Recorder controls are excluded from pointer telemetry. Text, Shift-only typing, composition and editable fields are excluded from key telemetry. Screen pixels and audio can still contain anything visible or audible during capture.
 
 ### Media, edits and recovery
 
@@ -63,8 +81,8 @@ screenforge studio --port 4190
 ### Direct Pinned Release Tarball (Node.js >= 20, Zero Global Install)
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -100,6 +118,8 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
 
 ## 8-Tool Stdio MCP Server (Claude / Cursor / Codex)
 
+Verify the [v0.3.0 tarball](https://github.com/xixihhhh/screenforge/releases/tag/v0.3.0) against SHA256SUMS.txt before installation. With the CLI on PATH, Claude Code can install the companion plugin using `/plugin install screenforge --marketplace xixihhhh/screenforge`.
+
 Run `screenforge mcp` to let coding and creative agents generate demo timelines, tune spring physics, cut silence, export FCPXML, and trigger local 4K FFmpeg renders.
 
 ```json
@@ -110,7 +130,7 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz",
         "screenforge",
         "mcp"
       ]
