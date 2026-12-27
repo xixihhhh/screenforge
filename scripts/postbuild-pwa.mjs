@@ -30,12 +30,25 @@ while ((match = hrefSrcRegex.exec(indexHtml)) !== null) {
   assetMatches.add(match[1]);
 }
 
+// Import and WebCodecs export load on demand. Cache their hashed chunks
+// too so a fresh offline page can import and export without touching the network.
+const manifestPath = join(docsDir, ".vite/screenforge-manifest.json");
+if (existsSync(manifestPath)) {
+  const entries = Object.values(JSON.parse(readFileSync(manifestPath, "utf8")));
+  for (const { file, css = [] } of entries) {
+    for (const path of [file, ...css]) {
+      if (path.startsWith("assets/")) assetMatches.add("./" + path);
+    }
+  }
+  rmSync(manifestPath);
+}
+
 // 2. Prune stale Vite hashed bundles while preserving static media (demo.gif, social-preview.png, icons)
 const activeAssetNames = new Set(
   [...assetMatches].map((rel) => rel.replace(/^\.\/assets\//, "")),
 );
 for (const file of readdirSync(assetsDir)) {
-  if (/^index-[A-Za-z0-9_-]+\.(js|css)$/.test(file) && !activeAssetNames.has(file)) {
+  if (/^(?:index|browser-media)-[A-Za-z0-9_-]+\.(js|css)$/.test(file) && !activeAssetNames.has(file)) {
     rmSync(join(assetsDir, file), { force: true });
   }
 }
@@ -313,25 +326,33 @@ writeFileSync(
 const tgzUrl = `https://github.com/xixihhhh/screenforge/releases/download/v${version}/screenforge-${version}.tgz`;
 const llmsTxt = `# ScreenForge (v${version})
 
-> Open-source cross-platform Screen Studio — multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K 60fps FFmpeg renderer.
+> Local screen recording, timeline editing and frame-by-frame export for product walkthroughs.
 
-- Live Offline Browser Studio: ${homepage}
-- Repository: https://github.com/xixihhhh/screenforge
-- Release Tarball: ${tgzUrl}
-- License: MIT
+- Browser studio ${homepage}
+- Source https://github.com/xixihhhh/screenforge
+- Release ${tgzUrl}
+- MIT license
 
-## Core Capabilities
-1. **2nd-Order Spring-Damper Camera Physics**: Fixed 1/120s semi-implicit Euler ODE integrator with strict viewport clamping [0..1] (zero black-edge leaks), directional motion blur vector, and 4 presets (Snappy, Smooth, Cinematic, Mechanical).
-2. **5-Track Interactive NLE Timeline**: Video segments (split/trim/speed + 1-click Auto Silence Cut), editable Cobalt Zoom & Pan keyframes (drag + resize), Webcam PiP (circle/squircle/rounded + auto-shrink on zoom), Amber Keystroke HUD pills, and Emerald Audio Waveform + Captions.
-3. **Dual-Mode Local-First Engine**: Runs 100% offline in GitHub Pages browser RAM (including Canvas2D WebM video export) and upgrades seamlessly when connected to \`screenforge studio\` (SQLite project library + real 4K 60fps H.264 MP4 / 2-pass palette GIF FFmpeg render queue via SSE).
-4. **Pro NLE & AI Ecosystem**: Exports FCPXML v1.10 (DaVinci Resolve, Final Cut Pro, CutBridge), \`shot-manifest.json\` v1.0, SRT/WebVTT subtitles, and exposes an 8-tool stdio MCP server (\`screenforge mcp\`).
+## Capture and media
 
-## Verified Install & CLI Commands
-- Homebrew: \`brew install xixihhhh/tap/screenforge\`
-- Pinned release package: \`npx -y --package ${tgzUrl} screenforge --help\`
-- Launch local studio: \`screenforge studio --port 4190\`
-- Render 4K 60fps MP4: \`screenforge render demo.sforge.json -o demo-4k.mp4 --res 4k --fps 60\`
-- Start 8-tool MCP server: \`screenforge mcp\`
+Browser capture uses user permission. Pointer and key events are limited to the Studio page. Import a cursor sidecar for other applications. Browser sessions keep media in memory. Preserve original files with the project JSON for relinking.
+
+Local Studio stores projects in .screenforge/projects.sqlite and original media in .screenforge/assets/<sha256>.<ext>. POST raw bytes to /api/projects/:id/media?kind=video, webcam or audio for a saved project. The response includes ID, digest, path and ffprobe stream metadata. Missing or modified bindings block export. Relink the source before retrying. Synthetic input is limited to explicit demo projects or --synthetic.
+
+## Editing and export
+
+- The spring solver integrates at 120 Hz and drives a shared per-frame stage with cursor, clicks, window framing, shadows, motion blur, webcam PiP, keystrokes and captions.
+- Auto Silence Cut intersects the active clips with silence ranges and restores a pre-cut snapshot. Single-clip mute produces silent audio.
+- Browser WebCodecs export writes 30 fps VP9 WebM previews up to 1280 pixels on the long edge with Opus when audio is available.
+- Local Studio and the CLI use FFmpeg, ffprobe and native Canvas for H.264/AAC MP4 up to 4K 60 fps, VP9 WebM and silent two-pass GIF. Font appearance can vary by host.
+- Export FCPXML 1.10, shot-manifest.json 1.0, SRT and VTT. Manifest source and source_tool are screenforge. Captions use output-time seconds. Source media must travel separately.
+
+## Commands
+
+    npx -y --package ${tgzUrl} screenforge --version
+    npx -y --package ${tgzUrl} screenforge studio --port 4190
+    screenforge render edit.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30
+    screenforge mcp
 `;
 writeFileSync(join(docsDir, "llms.txt"), llmsTxt, "utf8");
 

@@ -1,5 +1,5 @@
 import {
-  ALL_FORMATS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSource,
+  MP4, WEBM, WAVE, FLAC, OGG, MP3, ADTS, AudioBufferSink, AudioBufferSource, BlobSource, BufferTarget, CanvasSource,
   Input, Output, UrlSource, WebMOutputFormat,
 } from "mediabunny";
 import {
@@ -8,8 +8,10 @@ import {
 } from "../../../src/browser-engine.js";
 import { renderStageFrame } from "../canvas/stage-renderer.js";
 
+const formats = [MP4, WEBM, WAVE, FLAC, OGG, MP3, ADTS];
+
 export async function readVideoInfo(file: Blob) {
-  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
+  const input = new Input({ formats, source: new BlobSource(file) });
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) throw new Error("Choose a recording with a video track.");
@@ -142,7 +144,7 @@ export async function renderBrowserWebM(
       const source = audioUrl.startsWith("blob:")
         ? new BlobSource(await (await fetch(audioUrl)).blob())
         : new UrlSource(new URL(audioUrl, location.href));
-      input = new Input({ formats: ALL_FORMATS, source });
+      input = new Input({ formats, source });
     }
     const track = await input?.getPrimaryAudioTrack();
     if (!track && (media.audioUrl || project.source.assets?.video?.probe.hasAudio)) {

@@ -130,7 +130,7 @@ export function buildFfmpegRenderPlan(
   const outputPath = options.outputPath ?? `${project.id}-${preset}.${ext}`;
   const palettePath = options.palettePath ?? `${outputPath}.palette.png`;
   const inputVideoPath = options.inputVideoPath ?? project.source.videoPath;
-  const useSynthetic = options.useSyntheticInput ?? (!inputVideoPath && project.source.syntheticDemo === true);
+  const useSynthetic = options.useSyntheticInput ?? (!inputVideoPath && !project.source.assetId && project.source.syntheticDemo === true);
   const audioPath = options.inputAudioPath ?? project.audio.sourcePath ?? project.source.audioPath ?? inputVideoPath;
   const hasAudio = Boolean(options.hasAudio) && preset !== "gif";
   const segments = [...project.videoSegments].sort((a, b) => a.startMs - b.startMs);

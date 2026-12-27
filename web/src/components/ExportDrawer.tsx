@@ -8,10 +8,8 @@ import {
   exportShotManifest,
   exportSrt,
   exportVtt,
-  getTimelineDurationMs,
 } from "../../../src/browser-engine.js";
 import { type Locale, MESSAGES } from "../i18n.js";
-import { renderBrowserWebM } from "../lib/browser-media.js";
 import {
   type StudioHealth,
   type StudioRenderJob,
@@ -77,6 +75,7 @@ export function ExportDrawer({
       buildFfmpegRenderPlan(project, {
         preset,
         fps,
+        hasAudio: Boolean(project.source.assets?.video?.probe.hasAudio || project.audio.sourcePath),
         useSyntheticInput: project.source.syntheticDemo === true && !project.source.videoPath && !project.source.assetId,
       }),
     [project, preset, fps],
@@ -94,6 +93,7 @@ export function ExportDrawer({
     setWebmBusy(true);
     setWebmProgress(1);
     try {
+      const { renderBrowserWebM } = await import("../lib/browser-media.js");
       const blob = await renderBrowserWebM(project, evaluator, {
         videoEl, webcamEl, audioUrl, wallpaperImg,
       }, setWebmProgress, controller.signal);

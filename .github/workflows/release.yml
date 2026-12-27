@@ -62,7 +62,9 @@ jobs:
           cat > release-notes.md <<EOF
           ## ScreenForge ${TAG}
 
-          Open-source cross-platform Screen Studio — multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K 60fps FFmpeg renderer.
+          Local Studio stores recordings by SHA-256 and verifies them before rendering. The shared stage samples a 120 Hz spring camera per output frame and composites the cursor, clicks, window, webcam, shortcuts and captions.
+
+          Browser WebM preview uses WebCodecs at 30 fps with Opus audio. For H.264/AAC MP4 up to 4K or a two-pass GIF, install FFmpeg and ffprobe. Browser input telemetry is page-local. Keep original media beside exported project JSON for relinking.
 
           ### Live Offline Studio
           - https://xixihhhh.github.io/screenforge/

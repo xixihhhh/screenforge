@@ -12,7 +12,6 @@ import {
   normalizeProject,
   parseCursorTrack,
 } from "../../../src/browser-engine.js";
-import { readVideoInfo } from "../lib/browser-media.js";
 import { type Locale, MESSAGES } from "../i18n.js";
 
 export interface ImportedCapturePayload {
@@ -24,6 +23,11 @@ interface CaptureModalProps {
   locale: Locale;
   onClose: () => void;
   onLoaded: (payload: ImportedCapturePayload) => Promise<void>;
+}
+
+async function readVideoInfo(blob: Blob) {
+  const media = await import("../lib/browser-media.js");
+  return media.readVideoInfo(blob);
 }
 
 export async function videoImport(file: File, pendingTrack?: CursorTrack | null): Promise<ImportedCapturePayload> {

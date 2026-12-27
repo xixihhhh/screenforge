@@ -61,6 +61,10 @@ jobs:
       - name: Run full test suite (core + web)
         run: npm test
 
+      - name: Verify installed Chrome capture, offline WebM and workspace relinking
+        if: runner.os == 'Linux' && matrix.node == 22
+        run: npm run test:chrome
+
       - name: CLI smoke check
         run: |
           node dist/cli/index.js --version

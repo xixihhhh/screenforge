@@ -2,14 +2,13 @@
 
 # ScreenForge
 
-**开源跨平台 Screen Studio —— 多轨产品演示录制与二阶弹簧物理自动缩放剪辑台**
+**开源录屏、剪辑和本地视频导出工具**
 
-集多轨录屏采集、120Hz 二阶弹簧阻尼自动缩放 5 轨 NLE 时间线、一键自动去气口、FCPXML v1.10 导出与 4K 60fps FFmpeg 本地母带渲染于一体 —— **100% 纯本地运行，0 B 云端上传**。
+用浏览器录制产品操作，编辑运镜、画中画、按键与字幕，在本机导出视频。
 
 [![在线离线工作台](https://img.shields.io/badge/离线浏览器工作台-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/?lang=zh)
-[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.1.0)
+[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.2.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
-[![零上传隐私审计](https://img.shields.io/badge/隐私审计-0%20B%20外发-10B981?style=flat-square)](https://xixihhhh.github.io/screenforge/?lang=zh)
 
 [立即打开离线工作台](https://xixihhhh.github.io/screenforge/?lang=zh) · [English](README.md) · [Agent Skill](skills/screenforge/SKILL.md) · [更新日志](CHANGELOG.md)
 
@@ -21,38 +20,38 @@
 
 ---
 
-## 为什么选择 ScreenForge？
+## ScreenForge v0.2.0
 
-Screen Studio 让产品演示视频变得丝滑，但它仅限 macOS、闭源且售价高达 `$229/年`。**ScreenForge** 以 MIT 协议将电影级演示制作工作流带到 **macOS、Windows、Linux 与离线浏览器**：
+打开[浏览器剪辑台](https://xixihhhh.github.io/screenforge/?lang=zh)，按空格键预览内置的 16 秒合成演示。使用自己的素材时，进入「录制 / 导入」，按需添加光标轨迹、摄像头录像或替换音频，再选择 MP4 或 WebM 录屏。
 
-| 核心能力 | **ScreenForge (v0.1.0)** | Screen Studio | OBS / Kap |
-| --- | :---: | :---: | :---: |
-| **全平台运行**（macOS / Windows / Linux / 离线 PWA） | **支持** | 仅 macOS | 部分支持 |
-| **二阶弹簧阻尼自动缩放**（120Hz ODE，严格边界防黑边） | **支持（4 种物理预设）** | 支持 | 不支持 |
-| **真实 5 轨交互式 NLE 时间线**（拖拽缩放片段与裁剪） | **支持** | 有限 | 不支持 |
-| **一键自动去气口**（PCM 静音检测 + 实时显示节省秒数） | **支持** | 不支持 | 手动剪辑 |
-| **人像画中画缩放自动避让**（正圆 / 超椭圆 / 圆角） | **支持** | 支持 | 手动 |
-| **快捷键浮窗 HUD**（`⌘K`、`⇧⌘P`、`↵`） | **支持** | 支持 | 需插件 |
-| **导出 FCPXML v1.10**（达芬奇 / Final Cut / CutBridge） | **支持** | 不支持 | 不支持 |
-| **导出 `shot-manifest.json` v1.0 与 SRT / WebVTT 字幕** | **支持** | 部分 | 不支持 |
-| **4K 60fps MP4 + 2-Pass 高清 GIF（FFmpeg）与离线 WebM** | **支持** | MP4 / GIF | 原始录制 |
-| **CLI 与 8 工具 Stdio MCP 服务**（AI Agent 自动化） | **支持** | 不支持 | 不支持 |
-| **价格与数据隐私** | **免费 · MIT · 0 B 上传** | $229 / 年 | 免费 |
+| 工作方式 | 导出内容 | 素材保存位置 |
+| --- | --- | --- |
+| 浏览器和缓存后的离线 PWA | VP9 WebM 预览，30 fps，长边最多 1280 像素，有音频时编码为 Opus | 素材保存在当前会话。请下载工程 JSON 并保留原片，以便再次打开时重新关联。 |
+| 本地 Studio 或 CLI | 最高 4K 60fps 的 H.264/AAC MP4、VP9/Opus WebM 或无声双遍调色板 GIF | Studio 在工作区保存 SQLite 工程和原始素材。CLI 也可以显式指定输入文件。 |
+| 交给其他编辑器 | FCPXML 1.10、`shot-manifest.json` 1.0、SRT 和 WebVTT | 包含引用和编辑元数据，需另行交付素材。目标编辑器对效果的支持各有不同。 |
 
----
+弹簧相机以 120 Hz 固定步长计算，按成片每一帧取样。预览和本地成片共用窗口边框、圆角、阴影、速度相关模糊、光标、点击涟漪、画中画、按键和字幕的绘制代码。不同系统的字体和抗锯齿可能有差异。浏览器需要 WebCodecs 以及对应的解码能力。浏览器预览变速可能改变音高，保音高变速和大文件建议使用本地 FFmpeg。
 
-## 2 秒免安装上手体验
+录屏使用浏览器提供的授权界面，系统声音取决于浏览器及所选捕获对象。光标和按键事件只来自 Studio 页面。其他应用内的操作需要导入 `.cursor-track.json`，当前版本未提供原生桌面伴侣或系统级输入钩子。
 
-打开 **[https://xixihhhh.github.io/screenforge/?lang=zh](https://xixihhhh.github.io/screenforge/?lang=zh)**，按下 **`空格键`**：
-- 内置 **16 秒交互式 SaaS 产品演示工程**，在浏览器内实时运行 120Hz 二阶弹簧相机物理引擎。
-- 拖动朱红播放头，在第 2 轨上直接拖拽 / 拉伸钴蓝缩放片段，切换 8 款编辑室背景墙，点击 **自动去气口** 一键剪除静音空拍，并 100% 离线导出 **WebM 视频**、**FCPXML v1.10**、**`shot-manifest.json`**、**SRT/VTT 字幕** 或 **`.sforge.json` 工程**。
-- 点击顶栏实时 **`0 B`** 隐私审计角标（基于 `PerformanceObserver`），随时验证外部网络传输恒为 `0 B`。
+### 素材、剪辑与恢复
 
----
+本地 Studio 将工程写到 `.screenforge/projects.sqlite`，原片写到 `.screenforge/assets/<sha256>.<ext>`，请一起备份。导入时用 ffprobe 获取真实声画轨道，渲染前校验摘要。文件缺失或内容变化会阻止导出，在界面中重新选择对应素材即可恢复。合成画面只用于显式标记的演示工程或 `--synthetic` 命令。
 
-## 安装本地 CLI 与 4K FFmpeg 本地工作台
+给已有工程注册素材时，直接发送文件字节。将下方的 `my-project` 换成从 `GET /api/projects` 获取的工程 ID。
 
-在本地启动 `screenforge studio`，界面自动识别本地引擎并解锁 **SQLite 多工程持久化库**（`.screenforge/projects.sqlite`）与 **4K 60fps H.264 MP4 / 2-Pass 调色板 GIF 实时 SSE 渲染队列**：
+```bash
+curl -f --data-binary @capture.mp4 -H 'Content-Type: video/mp4' \
+  'http://127.0.0.1:4190/api/projects/my-project/media?kind=video'
+```
+
+摄像头录像用 `kind=webcam`，替换音轨用 `kind=audio`。返回值包含资产 ID、SHA-256、本机路径、探测信息和已更新工程。相同地址支持 GET、HEAD 和按字节分段读取。分享工程 JSON 前请先检查其中的本机路径。
+
+自动去气口只扣除当前剪辑与静音区间重叠的部分。关闭时恢复开启前的快照，包括裁切、变速和静音。开启后还要手动剪辑时，建议另存一版。浏览器录制波形分析限 64 MiB 以内，更长的旁白可用下方 WAV 分析命令处理。
+
+## 安装本地 CLI 与 Studio
+
+请安装 Node.js 20 或更新版本，将支持 H.264、VP9 的 FFmpeg 和 ffprobe 加入 PATH。原生 Canvas 包需要 npm 的平台可选依赖。请从希望存放工程库的目录启动 Studio。
 
 ### Homebrew（macOS / Linux）
 
@@ -64,8 +63,8 @@ screenforge studio --port 4190
 ### 固定版本 Release 包直跑（Node.js >= 20，免全局安装）
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -78,6 +77,9 @@ screenforge studio --port 4190
 
 # 生成内置 16 秒交互演示工程 .sforge.json
 screenforge init-demo launch.sforge.json --silence-cut
+
+# 真实录屏，使用自己的工程和源文件
+screenforge render edit.sforge.json --input capture.mp4 -o walkthrough.mp4 --res 1080p --fps 30
 
 # 根据 .cursor-track.json 原始鼠标/键盘轨迹聚类生成缩放与按键轨
 screenforge auto-zoom capture.cursor-track.json -o zoom-plan.json --preset smooth
@@ -108,13 +110,26 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz",
         "screenforge",
         "mcp"
       ]
     }
   }
 }
+```
+
+### 验证
+
+在源码目录运行以下命令。最后一项使用已安装的 Chrome，默认仅监听本机 4282 端口。录制用例使用测试画布和测试音，不会采集真实桌面、麦克风或摄像头。
+
+```bash
+npm ci
+npm run typecheck
+npm run build
+npm test
+npm audit --audit-level=high
+npm run test:chrome
 ```
 
 ### 快捷键一览
@@ -129,6 +144,6 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
 
 ## 开源生态与协议
 
-隶属于 **[xixihhhh 本地优先开源工具矩阵](https://xixihhhh.github.io/zh.html)**，与 `CutBridge`、`NodeReel`、`MCPTape`、`MuxGate`、`UIProof` 无缝协作。
+隶属于 **[xixihhhh 本地优先开源工具矩阵](https://xixihhhh.github.io/zh.html)**，与 `CutBridge`、`NodeReel`、`MCPTape`、`MuxGate`、`UIProof` 等项目共享开源生态。
 
 基于 [MIT License](LICENSE) 开源。

@@ -2,14 +2,13 @@
 
 # ScreenForge
 
-**Open-Source Cross-Platform Screen Studio**
+**Open-source screen recording, editing and local video export**
 
-Multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, 1-click auto silence cut, FCPXML v1.10 exporter & 4K 60fps FFmpeg renderer — **100% local-first, 0 B uploaded**.
+Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions, and export on your own machine.
 
 [![Live Studio](https://img.shields.io/badge/Live%20Offline%20Studio-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/)
-[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.1.0)
+[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.2.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
-[![Zero Uploads](https://img.shields.io/badge/privacy-0%20B%20External-10B981?style=flat-square)](https://xixihhhh.github.io/screenforge/)
 
 [Launch Offline Studio](https://xixihhhh.github.io/screenforge/) · [简体中文](README.zh-CN.md) · [Agent Skill](skills/screenforge/SKILL.md) · [Changelog](CHANGELOG.md)
 
@@ -21,38 +20,38 @@ Multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeli
 
 ---
 
-## Why ScreenForge?
+## ScreenForge v0.2.0
 
-Screen Studio made polished product demos effortless, but it is macOS-only, closed-source, and costs `$229/year`. **ScreenForge** brings a cinema-grade mastering pipeline to **macOS, Windows, Linux, and Offline Web** under MIT:
+Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **Space** to try the 16-second synthetic walkthrough. To edit your own recording, choose **Record / Import**, add optional cursor telemetry, webcam video or replacement audio, then select an MP4 or WebM.
 
-| Capability | **ScreenForge (v0.1.0)** | Screen Studio | OBS / Kap |
-| --- | :---: | :---: | :---: |
-| **Cross-Platform** (macOS / Windows / Linux / Browser PWA) | **Yes** | macOS only | Partial |
-| **2nd-Order Spring-Damper Auto-Zoom** (120Hz ODE, zero edge leaks) | **Yes (4 presets)** | Yes | No |
-| **True 5-Track Interactive NLE Timeline** (drag/resize zoom & cuts) | **Yes** | Limited | No |
-| **1-Click Auto Silence Cut** (PCM RMS + exact seconds saved) | **Yes** | No | Manual |
-| **Webcam PiP Auto-Shrink on Zoom** (`circle` / `squircle` / `rounded`) | **Yes** | Yes | Manual |
-| **Grouped Keystroke HUD Pills** (`⌘K`, `⇧⌘P`, `↵`) | **Yes** | Yes | Plugin |
-| **FCPXML v1.10 Export** (DaVinci Resolve / Final Cut / CutBridge) | **Yes** | No | No |
-| **`shot-manifest.json` v1.0 & SRT / WebVTT Captions** | **Yes** | Partial | No |
-| **4K 60fps MP4 + 2-Pass Palette GIF (FFmpeg) & Offline WebM** | **Yes** | MP4 / GIF | Raw MKV/MP4 |
-| **CLI + 8-Tool Stdio MCP Server** (AI Agent automation) | **Yes** | No | No |
-| **Pricing & Privacy** | **Free · MIT · 0 B Cloud** | $229 / yr | Free |
+| Workflow | Output | Where media lives |
+| --- | --- | --- |
+| Browser, including the cached PWA | VP9 WebM preview at 30 fps, up to 1280 px on the long edge, and Opus when audio is available | Session memory. Save the project JSON and keep the original recordings for relinking. |
+| Local Studio or CLI | H.264/AAC MP4 up to 4K 60 fps, VP9/Opus WebM, or silent two-pass palette GIF | Local Studio saves SQLite state and original media in the workspace. The CLI also accepts an explicit input file. |
+| Interchange | FCPXML 1.10, `shot-manifest.json` 1.0, SRT and WebVTT | References and edit metadata. Deliver media separately and check the receiving editor's supported effects. |
 
----
+The stage samples a 120 Hz spring simulation at each output frame. Preview and local export share the window frame, rounded corners, shadows, velocity-based blur, cursor, click ripples, webcam PiP, keystrokes and captions. Fonts and antialiasing can vary by host. Browser export needs WebCodecs and a browser that decodes the chosen media. Browser rate changes can shift pitch. Use local FFmpeg for pitch-preserving speed changes and larger files.
 
-## Instant 2-Second Demo (Zero Install)
+Capture uses browser permission prompts. System audio depends on the capture surface and browser. Pointer and keyboard events are limited to the Studio page. Import a `.cursor-track.json` file for other applications. This release has no native desktop companion or OS-wide input hooks.
 
-Open **[https://xixihhhh.github.io/screenforge/](https://xixihhhh.github.io/screenforge/)** and press **`Space`**:
-- A preloaded **16-second interactive SaaS walkthrough** runs the exact 120Hz 2nd-order spring camera solver directly in your browser.
-- Scrub the vermilion playhead, drag or resize Cobalt zoom keyframes on **Track 2**, switch between 8 curated editorial studio wallpapers, click **Auto Silence Cut** to collapse dead-air pauses, and export **WebM**, **FCPXML v1.10**, **`shot-manifest.json`**, **SRT/VTT**, or **`.sforge.json`** 100% offline.
-- Check the live **`0 B` Privacy Audit** badge in the top bar (powered by `PerformanceObserver`) to verify zero external bytes ever leave your machine.
+### Media, edits and recovery
 
----
+Local Studio writes `.screenforge/projects.sqlite` and `.screenforge/assets/<sha256>.<ext>`. Back up both. It probes streams with ffprobe and checks file hashes before rendering. A missing or modified capture blocks export. Choose **Relink** for the affected track. Synthetic input requires an explicitly marked demo project or `--synthetic`.
 
-## Install Local CLI & 4K FFmpeg Studio
+Use a saved project ID from `GET /api/projects` and send the original bytes in the request body.
 
-Connect the browser UI to your local machine to unlock **persistent SQLite project libraries** (`.screenforge/projects.sqlite`) and **real 4K 60fps H.264 MP4 / 2-Pass Palette GIF FFmpeg rendering with live SSE progress**:
+```bash
+curl -f --data-binary @capture.mp4 -H 'Content-Type: video/mp4' \
+  'http://127.0.0.1:4190/api/projects/my-project/media?kind=video'
+```
+
+Use `kind=webcam` for a second video or `kind=audio` for a replacement track. The response contains the asset ID, SHA-256, local path, probe data and updated project. GET and HEAD support byte ranges. Review local paths before sharing project JSON.
+
+Auto Silence Cut intersects source-time silence with your existing clips. Disabling it restores the pre-cut snapshot with trims, speed and mute. Save a separate version before making further manual edits while the cut is enabled. Browser waveform analysis of recordings is limited to 64 MiB. Use the WAV analysis command for longer narration.
+
+## Install Local Studio
+
+Use Node.js 20 or newer, FFmpeg with H.264/VP9 support and ffprobe on PATH. Keep npm optional dependencies enabled for the native Canvas package. Start Studio in the directory that should hold your project library.
 
 ### Homebrew (macOS & Linux)
 
@@ -64,8 +63,8 @@ screenforge studio --port 4190
 ### Direct Pinned Release Tarball (Node.js >= 20, Zero Global Install)
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -78,6 +77,9 @@ screenforge studio --port 4190
 
 # Create a ready-to-edit 16s demo .sforge.json project
 screenforge init-demo launch.sforge.json --silence-cut
+
+# Use an existing edit with its real recording
+screenforge render edit.sforge.json --input capture.mp4 -o walkthrough.mp4 --res 1080p --fps 30
 
 # Generate non-overlapping Zoom & Keystroke clips from raw .cursor-track.json
 screenforge auto-zoom capture.cursor-track.json -o zoom-plan.json --preset smooth
@@ -108,7 +110,7 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz",
         "screenforge",
         "mcp"
       ]
@@ -123,7 +125,7 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
 | `generate_auto_zoom` | Clusters `.cursor-track.json` hotspots into editable Zoom & Keystroke tracks |
 | `evaluate_camera_path` | Integrates the 120Hz 2nd-order spring ODE camera & motion blur vectors |
 | `detect_silence_cuts` | Runs PCM RMS envelope dead-air detection and returns non-destructive cuts |
-| `compile_ffmpeg_plan` | Compiles multi-pass FFmpeg filtergraphs (`1080p`, `4k`, `webm`, `gif`) |
+| `compile_ffmpeg_plan` | Describes the frame compositor and encoder passes (`1080p`, `4k`, `webm`, `gif`) |
 | `render_project` | Executes local FFmpeg encoding to MP4, WebM, or 2-pass palette GIF |
 | `export_fcpxml` | Exports valid FCPXML v1.10 with rational frame timing & keyframes |
 | `export_shot_manifest` | Exports unified `shot-manifest.json` v1.0 for CutBridge / ClipForge / HotClip |
@@ -143,15 +145,28 @@ screenforge/
 │   │   ├── timeline.ts           # Non-destructive split, trim, ripple & speed mapping
 │   │   └── demo-project.ts       # 16s interactive SaaS walkthrough generator
 │   ├── export/                   # FCPXML v1.10, shot-manifest.json v1.0, SRT & WebVTT
-│   ├── render/                   # FFmpeg filtergraph compiler + real local 4K / GIF runner
+│   ├── render/                   # Shared Canvas stage, FFmpeg decoder and encoder pipes
 │   ├── storage/project-store.ts  # WASM SQLite (sql.js) persistent multi-project & render store
-│   ├── server/index.ts           # Zero-dependency Node HTTP + SSE Studio server
+│   ├── server/index.ts           # Node HTTP, streamed media registration and SSE
 │   ├── cli/index.ts              # Symlink-safe CLI binary (`screenforge`)
 │   ├── mcp/server.ts             # Zero-dependency 8-tool JSON-RPC 2.0 stdio MCP server
 │   └── browser-engine.ts         # 100% browser-safe entry (zero Node imports)
 ├── web/                          # React 18 + Vite 60fps Cinema Stage & 5-Track NLE Studio
 ├── docs/                         # Built Offline-First PWA (GitHub Pages + SW precache)
-└── tests/{core,web}/             # 62 Vitest tests (physics, FFmpeg, SQLite, SSE, MCP, NLE UI)
+└── tests/{core,web,chrome}/      # Frame, audio, SQLite, API and Chrome checks
+```
+
+### Verification
+
+Run from a source checkout. The last command uses installed Chrome and loopback port 4282. Capture tests use generated canvases and test tones so no personal desktop, microphone or camera is recorded.
+
+```bash
+npm ci
+npm run typecheck
+npm run build
+npm test
+npm audit --audit-level=high
+npm run test:chrome
 ```
 
 ### Keyboard Shortcuts

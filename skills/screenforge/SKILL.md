@@ -3,18 +3,27 @@ name: screenforge
 description: Open-source cross-platform Screen Studio CLI & 8-tool MCP server for spring-physics auto-zoom product demos, silence cutting, FCPXML v1.10 / shot-manifest export, and 4K 60fps FFmpeg mastering.
 ---
 
-# ScreenForge Agent Skill
+# ScreenForge Agent Skill v0.2.0
 
 Use **ScreenForge** whenever a user wants to turn raw screen recordings, cursor telemetry (`.cursor-track.json`), or product walkthrough ideas into polished Screen-Studio-grade demos with 2nd-order spring-physics auto-zoom, auto silence cut, keystroke HUD overlays, FCPXML v1.10 timelines, or local 4K 60fps FFmpeg renders.
 
-## Verified Installation (Zero Unpinned Packages)
+## Media contract
+
+- In local Studio, save the project, then POST raw bytes to `/api/projects/:id/media?kind=video`. Use `webcam` for PiP and `audio` for a replacement track. Persist the returned project and keep both SQLite and the assets directory.
+- For an external project use `screenforge render edit.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30`. If a binding is missing or its digest changed, relink it before rendering. Reserve `--synthetic` for explicitly requested demos.
+- Browser export is a WebCodecs VP9/Opus preview up to 1280 pixels on the long edge at 30 fps. Browser sessions need original files when reopened. Local renders require FFmpeg, ffprobe and the platform-specific Canvas package installed by npm.
+- The 120 Hz spring compositor renders frames, overlays and captions. The raw FFmpeg plan consumes RGBA from the compositor. Execute `render_project` or the CLI for a finished video.
+- Browser input telemetry is page-local. Import a cursor sidecar for other applications. Manifest shots contain primary visuals and output-time subtitles, with application settings under `metadata.screenforge`.
+- Run `npm test` after building, then `npm run test:chrome` with installed Chrome to verify capture bytes, offline rendering and asset recovery.
+
+## Installation
 
 ```bash
 # macOS / Linux via Homebrew
 brew install xixihhhh/tap/screenforge
 
 # Or run directly via pinned GitHub Release tarball (cross-platform Node >= 20)
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz screenforge --help
 ```
 
 ## CLI Quick Reference
@@ -68,7 +77,7 @@ Or without global installation:
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.1.0/screenforge-0.1.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.2.0/screenforge-0.2.0.tgz",
         "screenforge",
         "mcp"
       ]
@@ -82,7 +91,7 @@ Or without global installation:
 2. `generate_auto_zoom` — Cluster `.cursor-track.json` telemetry into non-overlapping editable `ZoomClip[]` and `KeystrokeClip[]`.
 3. `evaluate_camera_path` — Run the fixed `1/120s` 2nd-order spring-damper ODE solver and inspect clamped viewport coordinates & motion blur velocity.
 4. `detect_silence_cuts` — Analyze WAV PCM audio or waveform peaks to locate dead-air gaps and compute exact time saved.
-5. `compile_ffmpeg_plan` — Compile executable FFmpeg filtergraphs for `1080p`, `4k`, `webm`, or 2-pass `gif` without spawning FFmpeg.
+5. `compile_ffmpeg_plan` — Inspect the compositor and FFmpeg encoder passes for `1080p`, `4k`, `webm`, or 2-pass `gif` without spawning FFmpeg.
 6. `render_project` — Execute local FFmpeg rendering to MP4, WebM, or 2-pass palette GIF.
 7. `export_fcpxml` — Produce valid FCPXML v1.10 for DaVinci Resolve, Final Cut Pro, and CutBridge.
 8. `export_shot_manifest` — Produce `shot-manifest.json` v1.0 for cross-tool video pipelines.

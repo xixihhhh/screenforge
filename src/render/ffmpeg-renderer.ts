@@ -12,7 +12,7 @@ import type { StageInputs } from "./frame-compositor.js";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, statSync, renameSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
-import { type RenderPreset, type ScreenForgeProject } from "../types/project.js";
+import { type MediaAsset, type MediaProbeInfo, type RenderPreset, type ScreenForgeProject } from "../types/project.js";
 import {
   type CompiledFfmpegPlan,
   type FfmpegPlanOptions,
@@ -26,7 +26,6 @@ export interface FfmpegAvailability {
 }
 
 export type { MediaProbeInfo } from "../types/project.js";
-import type { MediaProbeInfo } from "../types/project.js";
 
 export interface RenderProgressEvent {
   passIndex: number;
@@ -187,7 +186,7 @@ export async function probeMedia(
 
 /**
  * Generates a real synthetic MP4 test video via local FFmpeg (`testsrc2` + optional sine tone),
- * used for automated tests and local demo rendering when no raw screen capture file exists.
+ * used by tests. The production renderer cannot fall back to this input.
  */
 export async function generateSyntheticTestVideo(
   outputPath: string,
@@ -313,6 +312,7 @@ export async function renderProjectWithFfmpeg(
   const inputs: StageInputs = {};
   let hasAudio = options.hasAudio;
   const audioPath = options.inputAudioPath ?? project.audio.sourcePath ?? project.source.audioPath;
+  const checked: MediaAsset[] = [];
   if (!options.dryRun) {
     // Check SDK, CLI and MCP entry points as well as the HTTP preflight.
     // An explicitly selected replacement can be supplied with --input.
@@ -327,7 +327,9 @@ export async function renderProjectWithFfmpeg(
       if (!asset || !path) continue;
       if (kind === "video" && options.inputVideoPath && resolve(path) !== resolve(asset.path)
           && resolve(path) !== resolve(project.source.videoPath ?? "")) continue;
-      if (!await verifyAsset({ ...asset, path }, true)) {
+      const binding = { ...asset, path };
+      checked.push(binding);
+      if (!await verifyAsset(binding, true)) {
         throw new Error(`Missing or changed ${kind}. Relink the original file before exporting.`);
       }
     }
@@ -384,6 +386,10 @@ export async function renderProjectWithFfmpeg(
   try {
     for (let i = 0; i < plan.passes.length; i++) {
       await encodePass(ffmpegBin, stageProject, plan, inputs, i, temp, options.onProgress);
+    }
+    // Avoid publishing a completed artifact if a source changed mid-render.
+    for (const asset of checked) {
+      if (!await verifyAsset(asset)) throw new Error("Media changed during rendering. Relink it and retry.");
     }
     renameSync(temp, absOutput);
   } finally {

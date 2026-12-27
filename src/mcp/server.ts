@@ -134,7 +134,7 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "compile_ffmpeg_plan",
     description:
-      "Compile a `.sforge.json` project into an executable FFmpeg filtergraph & multi-pass CLI plan for 1080p MP4, 4K 60fps MP4, WebM, or 2-pass palette GIF without executing FFmpeg.",
+      "Compile a `.sforge.json` project into a frame-compositor and FFmpeg encoder plan for 1080p MP4, 4K 60fps MP4, WebM, or 2-pass palette GIF without executing FFmpeg.",
     inputSchema: {
       type: "object",
       properties: {
@@ -151,7 +151,7 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "render_project",
     description:
-      "Render a `.sforge.json` project locally via FFmpeg to 1080p/4K MP4, WebM, or 2-pass palette GIF (supports real capture input or synthetic testsrc2 demo input).",
+      "Render a `.sforge.json` project locally via FFmpeg to 1080p/4K MP4, WebM, or 2-pass palette GIF (supports real capture input or explicit synthetic Studio demo input).",
     inputSchema: {
       type: "object",
       properties: {

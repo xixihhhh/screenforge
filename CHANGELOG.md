@@ -4,6 +4,26 @@ All notable changes to **ScreenForge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- Local Studio registers screen, webcam and audio bytes with SHA-256 and ffprobe metadata. The workspace supports byte-range playback, reopening and relinking.
+- Browser WebM export seeks a separate decoder per source frame and writes timestamped VP9 video with edited Opus audio. Screen and microphone audio can be mixed during recording.
+- The shared stage composites every output frame from the 120 Hz spring solver, including cursor and clicks, framing, shadows, motion blur, webcam, key labels and captions. Local MP4, WebM and two-pass GIF export use FFmpeg pipes.
+- Shot manifests now include both `source` and `source_tool` set to `screenforge`, output-time captions and ScreenForge metadata.
+
+### Fixed
+
+- Missing and changed media block export, including a replacement with the exact same byte length. Local rendering verifies the registered digest. Synthetic input requires an explicit demo or CLI flag.
+- A single muted clip now exports silence. Silence removal intersects the original edit and saves a reversible snapshot.
+- The service worker removes only older ScreenForge caches and limits offline navigation to its own scope. The published page includes its canonical URL.
+
+### Verification
+
+- Fixtures cover decoded frame colors, silent PCM, output frame hashes, short zooms in long captures, durable asset bindings and real Chrome offline export.
+- Screen recording uses browser capture APIs. Native desktop capture and global keyboard or pointer hooks remain outside this release.
+
 ## [0.1.0] - 2026-04-12
 
 ### Added

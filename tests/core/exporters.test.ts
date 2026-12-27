@@ -52,6 +52,8 @@ describe("NLE Exporters (FCPXML v1.10, shot-manifest v1.0, SRT/VTT) & FFmpeg Pla
 
     expect(manifest.schema_version).toBe("1.0");
     expect(manifest.source_tool).toBe("screenforge");
+    expect(manifest.source).toBe(manifest.source_tool);
+    expect(manifest.metadata.screenforge).toBeDefined();
     expect(manifest.fps).toBe(60);
     expect(manifest.aspect_ratio).toBe("16:9");
     expect(manifest.tracks.map((t) => t.kind)).toContain("video");

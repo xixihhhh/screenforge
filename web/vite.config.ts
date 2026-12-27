@@ -14,6 +14,7 @@ export default defineConfig({
   build: {
     outDir: docsDir,
     emptyOutDir: false,
+    manifest: ".vite/screenforge-manifest.json",
     sourcemap: false,
     target: "es2022",
     rollupOptions: {
