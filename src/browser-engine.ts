@@ -44,6 +44,8 @@ export type {
   StageStyle,
   CursorEvent,
   CursorTrack,
+  MediaAsset,
+  MediaKind,
   MediaSourceRef,
   ScreenForgeProject,
   ProjectSummary,

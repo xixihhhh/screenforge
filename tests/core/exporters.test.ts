@@ -96,7 +96,7 @@ describe("NLE Exporters (FCPXML v1.10, shot-manifest v1.0, SRT/VTT) & FFmpeg Pla
     expect(remapped[3]!.startMs).toBeLessThan(13000);
   });
 
-  it("compiles 4K 60fps MP4 FFmpeg plan with spring zoompan filtergraph and CLI command", () => {
+  it("compiles 4K 60fps MP4 FFmpeg plan with frame-by-frame spring compositor and CLI command", () => {
     const project = createDemoProject({ applySilenceCut: true });
     const plan = buildFfmpegRenderPlan(project, {
       preset: "4k",
@@ -111,10 +111,10 @@ describe("NLE Exporters (FCPXML v1.10, shot-manifest v1.0, SRT/VTT) & FFmpeg Pla
     expect(plan.fps).toBe(60);
     expect(plan.hasZoomAnimation).toBe(true);
     expect(plan.passes.length).toBe(1);
-    expect(plan.passes[0]!.filterComplex).toContain("concat=n=3:v=1:a=0");
+    expect(plan.compositor).toBe("canvas-rgba");
     expect(plan.passes[0]!.filterComplex).toContain("concat=n=3:v=0:a=1");
-    expect(plan.passes[0]!.filterComplex).toContain("zoompan=");
-    expect(plan.passes[0]!.filterComplex).toContain("overlay=");
+    expect(plan.physicsHz).toBe(120);
+    expect(plan.passes[0]!.args).toEqual(expect.arrayContaining(["rawvideo", "rgba", "pipe:0"]));
     expect(plan.passes[0]!.args).toContain("libx264");
     expect(plan.passes[0]!.args).toContain("+faststart");
     expect(plan.cliCommand).toContain("screenforge render");

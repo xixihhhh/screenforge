@@ -4,7 +4,7 @@ import {
   type CameraTrackEvaluator,
   type ScreenForgeProject,
   clamp,
-  computeTimeSaved,
+  toggleProjectSilenceCut,
   getTimelineDurationMs,
   resolveOutputDimensions,
 } from "../../../src/browser-engine.js";
@@ -81,16 +81,10 @@ export function CinemaStage({
   }, [project.stage.aspectRatio]);
 
   // Potential or actual dead-air savings display
-  const silenceSavedSec = useMemo(() => {
-    if (project.audio.silenceCutEnabled) {
-      const report = computeTimeSaved(project.source.durationMs, project.videoSegments);
-      return report.savedMs / 1000;
-    }
-    const rawSaved = project.audio.silenceRegions
-      .filter((r) => r.enabled)
-      .reduce((acc, r) => acc + Math.max(0, r.endMs - r.startMs), 0);
-    return rawSaved / 1000;
-  }, [project.audio.silenceCutEnabled, project.audio.silenceRegions, project.source.durationMs, project.videoSegments]);
+  const silenceSavedSec = useMemo(
+    () => toggleProjectSilenceCut(project, true).report.savedMs / 1000,
+    [project],
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -102,26 +96,24 @@ export function CinemaStage({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Sync real video element seek when paused or scrubbing
-    if (videoEl && Number.isFinite(frame.sourceMs) && videoEl.readyState >= 1) {
-      const targetSec = frame.sourceMs / 1000;
-      if (Math.abs(videoEl.currentTime - targetSec) > (isPlaying ? 0.18 : 0.03)) {
-        try {
-          videoEl.currentTime = targetSec;
-        } catch {
-          // ignore media seek race
-        }
-      }
+    const draw = () => {
+      lastLayoutRef.current = renderStageFrame(
+        ctx, project, frame, previewDim.width, previewDim.height,
+        { videoEl, webcamEl, wallpaperImg },
+      );
+    };
+    draw();
+    // Paused videos decode asynchronously after scrubbing or reopening.
+    for (const el of [videoEl, webcamEl]) {
+      el?.addEventListener("loadeddata", draw);
+      el?.addEventListener("seeked", draw);
     }
-
-    lastLayoutRef.current = renderStageFrame(
-      ctx,
-      project,
-      frame,
-      previewDim.width,
-      previewDim.height,
-      { videoEl, webcamEl, wallpaperImg },
-    );
+    return () => {
+      for (const el of [videoEl, webcamEl]) {
+        el?.removeEventListener("loadeddata", draw);
+        el?.removeEventListener("seeked", draw);
+      }
+    };
   }, [project, frame, previewDim, videoEl, webcamEl, wallpaperImg, isPlaying]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {

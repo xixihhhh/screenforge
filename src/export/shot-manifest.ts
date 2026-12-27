@@ -1,10 +1,10 @@
 /**
  * Cross-Repo Unified `shot-manifest.json` v1.0 Exporter.
  *
- * 100% interoperable with `xixihhhh/cutbridge`, `xixihhhh/clipforge`, and `xixihhhh/hotclip`:
+ * Visual shots and subtitle timing for `xixihhhh/cutbridge`, `xixihhhh/clipforge`, and `xixihhhh/hotclip`:
  * - Top-level `schema_version: "1.0"`, `source_tool: "screenforge"`, `fps`, `aspect_ratio`,
  *   `tracks[]`, and `shots[]` conforming strictly to the v1.0 primary-visual-shots contract.
- * - Losslessly preserves ScreenForge stage styling, spring zoom keyframes, webcam PiP,
+ * - Preserves ScreenForge stage styling, spring zoom keyframes, webcam PiP,
  *   keystroke HUD badges, and silence-cut telemetry under `metadata.screenforge`.
  *
  * 100% browser-safe — zero Node imports.
@@ -39,6 +39,9 @@ export interface ShotManifestSubtitle {
 export interface ShotManifestShot {
   id: string;
   title: string;
+  track_id: string;
+  kind: "video";
+  metadata: Record<string, unknown>;
   source_uri: string;
   source_in_s: number;
   source_out_s: number;
@@ -55,6 +58,7 @@ export interface ShotManifestShot {
 
 export interface UnifiedShotManifest {
   schema_version: "1.0";
+  source: "screenforge";
   source_tool: "screenforge";
   generated_at: string;
   project_id: string;
@@ -143,7 +147,7 @@ export function exportShotManifest(project: ScreenForgeProject): UnifiedShotMani
   }
 
   const shots: ShotManifestShot[] = segments.map((seg, idx) => {
-    const durMs = Math.max(50, seg.endMs - seg.startMs);
+    const durMs = seg.endMs - seg.startMs;
     const sourceOutMs = seg.sourceInMs + durMs * seg.speed;
 
     // Attach overlapping subtitles to this shot
@@ -168,23 +172,27 @@ export function exportShotManifest(project: ScreenForgeProject): UnifiedShotMani
     return {
       id: seg.id || `shot-${idx + 1}`,
       title: seg.label ?? `Segment ${idx + 1}`,
+      track_id: "track-video-main",
+      kind: "video",
+      metadata: { screenforge: { muted: seg.muted } },
       source_uri: sourceUri,
       source_in_s: round3(seg.sourceInMs / 1000),
       source_out_s: round3(sourceOutMs / 1000),
       timeline_in_s: round3(seg.startMs / 1000),
       timeline_out_s: round3(seg.endMs / 1000),
       speed: seg.speed,
-      transition_in: idx === 0 ? "fade_in" : null,
-      transition_out: idx === segments.length - 1 ? "fade_out" : null,
+      transition_in: null,
+      transition_out: null,
       prompt: project.description ?? null,
       hook: hookText,
-      score: overlappingZooms.length > 0 ? 0.92 : 0.78,
+      score: null,
       subtitles: shotSubtitles,
     };
   });
 
   return {
     schema_version: "1.0",
+    source: "screenforge",
     source_tool: "screenforge",
     generated_at: new Date().toISOString(),
     project_id: project.id,

@@ -303,29 +303,63 @@ export function toggleProjectSilenceCut(
   project: ScreenForgeProject,
   enabled: boolean,
 ): { project: ScreenForgeProject; report: TimeSavedReport } {
-  const { segments, report } = enabled
-    ? applySilenceRegionsToSegments(project.source.durationMs, project.audio.silenceRegions, 0)
-    : {
-        segments: restoreUneditedSegments(project.source.durationMs),
-        report: {
-          sourceDurationMs: project.source.durationMs,
-          editedDurationMs: project.source.durationMs,
-          savedMs: 0,
-          savedPct: 0,
-        },
-      };
+  const { silenceCutSnapshot, ...audio } = project.audio;
+  const original = (silenceCutSnapshot ?? project.videoSegments).map((segment) => ({ ...segment }));
+  const originalDuration = getSegmentsDurationMs(original);
+  const segments: VideoSegment[] = [];
 
+  if (enabled) {
+    const cuts = audio.silenceRegions
+      .filter((region) => region.enabled && region.endMs > region.startMs)
+      .sort((a, b) => a.startMs - b.startMs);
+    let removedMs = 0;
+    for (const clip of original) {
+      // Intersect in source space. Convert endpoints relative to this clip
+      // before rounding, so speed changes and overlapping cuts stay stable.
+      const sourceOut = clip.sourceInMs + (clip.endMs - clip.startMs) * clip.speed;
+      const offset = (sourceMs: number) => Math.round((sourceMs - clip.sourceInMs) / clip.speed);
+      let inMs = clip.sourceInMs;
+      let part = 0;
+      const keepUntil = (outMs: number) => {
+        const start = offset(inMs);
+        const end = offset(outMs);
+        if (end <= start) return;
+        segments.push({
+          ...clip,
+          id: part++ === 0 ? clip.id : `${clip.id}-cut-${part}`,
+          sourceInMs: inMs,
+          startMs: clip.startMs + start - removedMs,
+          endMs: clip.startMs + end - removedMs,
+        });
+      };
+      for (const cut of cuts) {
+        if (cut.startMs >= sourceOut) break;
+        if (cut.endMs <= inMs) continue;
+        const start = Math.max(inMs, cut.startMs);
+        const end = Math.min(sourceOut, cut.endMs);
+        keepUntil(start);
+        removedMs += offset(end) - offset(start);
+        inMs = end;
+      }
+      keepUntil(sourceOut);
+    }
+  }
+
+  // An all-silent selection must never expand to the untrimmed source on
+  // normalization. Keep the user's selection if there is nothing left.
+  const result = segments.length ? segments : original;
   return {
     project: {
       ...project,
       updatedAt: new Date().toISOString(),
-      videoSegments: segments,
+      videoSegments: result,
       audio: {
-        ...project.audio,
+        ...audio,
         silenceCutEnabled: enabled,
+        ...(enabled ? { silenceCutSnapshot: original.map((segment) => ({ ...segment })) } : {}),
       },
     },
-    report,
+    report: computeTimeSaved(originalDuration, result),
   };
 }
 

@@ -1,12 +1,12 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.1.0-8391b354) */
-const CACHE_NAME = "screenforge-pwa-v0.1.0-8391b354";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.2.0-9696ebb4) */
+const CACHE_NAME = "screenforge-pwa-v0.2.0-9696ebb4";
 const PRECACHE_URLS = [
   "./",
   "./api/health",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
-  "./assets/index-BYe3ijuI.css",
-  "./assets/index-oTu5Sdlg.js",
+  "./assets/index-BA1vMWsD.js",
+  "./assets/index-CXlOSrE_.css",
   "./favicon.svg",
   "./index.html",
   "./manifest.webmanifest"
@@ -27,7 +27,7 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+          keys.filter((k) => k.startsWith("screenforge-pwa-") && k !== CACHE_NAME).map((k) => caches.delete(k))
         )
       )
       .then(() => self.clients.claim())
@@ -39,10 +39,11 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
+  const cachedResponse = (url) => caches.open(CACHE_NAME).then((cache) => cache.match(url));
 
   // Navigation requests: serve cached app shell seamlessly when offline
-  if (request.mode === "navigate") {
+  if (request.mode === "navigate" && !url.pathname.includes("/api/")) {
     event.respondWith(
       fetch(request)
         .then((res) => {
@@ -53,7 +54,7 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(() =>
-          caches.match("./index.html").then(
+          cachedResponse("./index.html").then(
             (cached) =>
               cached ||
               new Response("ScreenForge Offline", {
@@ -71,7 +72,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.includes("/api/")) {
     event.respondWith(
       fetch(request).catch(() =>
-        caches.match(request).then(
+        cachedResponse(request).then(
           (cached) =>
             cached ||
             new Response("Offline", {
@@ -87,7 +88,7 @@ self.addEventListener("fetch", (event) => {
 
   // Static subresources: cache-first, network fallback, STRICT 503 on offline miss (never return HTML!)
   event.respondWith(
-    caches.match(request).then((cached) => {
+    cachedResponse(request).then((cached) => {
       if (cached) return cached;
       return fetch(request)
         .then((res) => {

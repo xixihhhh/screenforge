@@ -227,3 +227,26 @@ describe("Auto-Zoom, Keystroke HUD & Timeline Operations", () => {
     expect(validateProject(normalized).valid).toBe(true);
   });
 });
+
+it("intersects silence with edits, keeps speeds and restores the persisted snapshot", () => {
+  const p = createDemoProject();
+  p.videoSegments = [
+    { id: "fast", label: "Trimmed", startMs: 0, endMs: 1500, sourceInMs: 1000, speed: 2, muted: true },
+    { id: "slow", startMs: 1500, endMs: 5500, sourceInMs: 9000, speed: 0.5, muted: false },
+  ];
+  p.audio.silenceRegions = [[100, 600], [1600, 2200], [2000, 2600], [9200, 9700]].map(
+    ([startMs, endMs], i) => ({ id: String(i), startMs: startMs!, endMs: endMs!, enabled: true, peakDb: -60, avgDb: -70 }),
+  );
+  const {project, report} = toggleProjectSilenceCut(p, true);
+  expect(report.savedMs).toBe(1500);
+  expect(project.videoSegments.map(s => [s.startMs,s.endMs,s.sourceInMs,s.speed,s.muted])).toEqual([
+    [0, 300, 1000, 2, true], [300, 1000, 2600, 2, true],
+    [1000, 1400, 9000, 0.5, false], [1400, 4000, 9700, 0.5, false],
+  ]);
+  const again = toggleProjectSilenceCut(normalizeProject(JSON.parse(JSON.stringify(project))), true);
+  expect(again.project.videoSegments).toEqual(project.videoSegments);
+  const restored = toggleProjectSilenceCut(again.project, false);
+  expect(restored.project.videoSegments).toEqual(p.videoSegments);
+  expect(restored.project.audio.silenceCutSnapshot).toBeUndefined();
+  expect(restored.report.savedMs).toBe(0);
+});

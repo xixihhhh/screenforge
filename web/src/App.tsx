@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AspectRatio,
+  type MediaKind,
+  mapTimelineToSourceMs,
   type ProjectSummary,
   type ScreenForgeProject,
   createCameraEvaluator,
@@ -34,12 +36,14 @@ import {
 import {
   type StudioHealth,
   apiCreateDemoProject,
-  apiGetProject,
+  apiOpenProject,
+  apiMediaUrl,
+  apiUploadMedia,
   apiListProjects,
   apiSaveProject,
   probeStudioHealth,
 } from "./lib/studio-api.js";
-import { CaptureModal, type ImportedCapturePayload } from "./components/CaptureModal.js";
+import { CaptureModal, videoImport, type ImportedCapturePayload } from "./components/CaptureModal.js";
 import { CinemaStage } from "./components/CinemaStage.js";
 import { ExportDrawer } from "./components/ExportDrawer.js";
 import { Inspector, type InspectorTabId } from "./components/Inspector.js";
@@ -73,7 +77,7 @@ export function App() {
   const [health, setHealth] = useState<StudioHealth>({
     ok: true,
     name: "screenforge",
-    version: "0.1.0",
+    version: "0.2.0",
     mode: "browser-offline",
     ffmpegAvailable: false,
   });
@@ -81,11 +85,23 @@ export function App() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // Local media elements (for recorded/imported screen video, webcam PiP, custom wallpaper)
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [webcamUrl, setWebcamUrl] = useState<string | null>(null);
+  const [localUrls, setLocalUrls] = useState<Partial<Record<MediaKind, string>>>({});
+  const [missing, setMissing] = useState<MediaKind[]>([]);
+  const [mediaError, setMediaError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [webcamEl, setWebcamEl] = useState<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const mediaUrl = (kind: MediaKind) => {
+    if (missing.includes(kind)) return null;
+    const id = project.source.assets?.[kind]?.assetId;
+    return id && health.mode === "local-studio" ? apiMediaUrl(project.id, kind, id) : localUrls[kind] ?? null;
+  };
+  const videoUrl = mediaUrl("video");
+  const webcamUrl = mediaUrl("webcam");
+  const audioUrl = mediaUrl("audio");
   const [wallpaperImg, setWallpaperImg] = useState<HTMLImageElement | null>(null);
-  const videoElRef = useRef<HTMLVideoElement | null>(null);
-  const webcamElRef = useRef<HTMLVideoElement | null>(null);
   const playheadRef = useRef<number>(playheadMs);
   playheadRef.current = playheadMs;
 
@@ -101,6 +117,22 @@ export function App() {
     }
   }, [durationMs]);
 
+  const openProject = useCallback((loaded: ScreenForgeProject, missingMedia: MediaKind[] = [],
+    urls: Partial<Record<MediaKind, string>> = {}) => {
+    setIsPlaying(false);
+    setMediaError("");
+    setLocalUrls(urls);
+    setMissing(missingMedia);
+    setHistory(createHistoryState(loaded));
+    setSelectedZoomId(loaded.zoomClips[0]?.id ?? null);
+    setSelectedSegmentId(loaded.videoSegments[0]?.id ?? null);
+    setPlayheadMs(loaded.source.syntheticDemo ? Math.min(2650, getTimelineDurationMs(loaded)) : 0);
+  }, []);
+
+  useEffect(() => () => { if (localUrls.video) URL.revokeObjectURL(localUrls.video); }, [localUrls.video]);
+  useEffect(() => () => { if (localUrls.webcam) URL.revokeObjectURL(localUrls.webcam); }, [localUrls.webcam]);
+  useEffect(() => () => { if (localUrls.audio) URL.revokeObjectURL(localUrls.audio); }, [localUrls.audio]);
+
   // Probe local `screenforge studio` server via `./api/health` (zero 404 console error!)
   useEffect(() => {
     let active = true;
@@ -113,16 +145,16 @@ export function App() {
           if (!active) return;
           setProjectsList(list);
           if (list.length > 0) {
-            const first = await apiGetProject(list[0]!.id);
+            const current = await apiOpenProject(list[0]!.id);
             if (!active) return;
-            setHistory(createHistoryState(first));
-            setSelectedZoomId(first.zoomClips[0]?.id ?? null);
-            setSelectedSegmentId(first.videoSegments[0]?.id ?? null);
+            openProject(current.project, current.missingMedia);
           }
         } catch {
-          // keep local demo project
+          setMediaError("Could not open the saved project. Reload Studio to try again.");
+          return;
         }
       }
+      if (active) setReady(true);
     });
     return () => {
       active = false;
@@ -131,7 +163,7 @@ export function App() {
 
   // Debounced auto-save to SQLite when connected to `screenforge studio`
   useEffect(() => {
-    if (health.mode !== "local-studio") return;
+    if (!ready || attaching || health.mode !== "local-studio") return;
     const timer = window.setTimeout(() => {
       void apiSaveProject(project)
         .then(() => {
@@ -141,49 +173,96 @@ export function App() {
         })
         .then((list) => setProjectsList(list))
         .catch(() => {
-          // ignore transient sync failure
+          setSyncNotice(locale === "zh" ? "保存失败" : "Save failed");
         });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [project, health.mode, locale]);
+  }, [project, health.mode, locale, ready, attaching]);
 
-  // PWA File Handling API support (opening `.sforge.json` directly from OS)
+  const handleLoadedCapture = useCallback(async ({ project: incoming, files }: ImportedCapturePayload) => {
+    setIsPlaying(false);
+    setAttaching(true);
+    try {
+      if (health.mode === "local-studio") {
+        await apiSaveProject(incoming);
+        for (const kind of ["video", "webcam", "audio"] as const) {
+          const blob = files?.[kind];
+          if (blob) await apiUploadMedia(incoming.id, kind, blob);
+        }
+        const current = await apiOpenProject(incoming.id);
+        openProject(current.project, current.missingMedia);
+        setProjectsList(await apiListProjects());
+      } else {
+        const urls = incoming.id === project.id ? { ...localUrls } : {};
+        const needs: MediaKind[] = [];
+        for (const kind of ["video", "webcam", "audio"] as const) {
+          const file = files?.[kind];
+          if (file) urls[kind] = URL.createObjectURL(file);
+        }
+        const { source } = incoming;
+        if (!urls.video && (!source.syntheticDemo || source.videoPath || source.assetId)) needs.push("video");
+        if (!urls.webcam && (source.webcamPath || source.webcamAssetId)) needs.push("webcam");
+        if (!urls.audio && (source.audioPath || source.audioAssetId || incoming.audio.sourcePath)) needs.push("audio");
+        openProject(incoming, needs, urls);
+      }
+    } finally {
+      setAttaching(false);
+    }
+  }, [health.mode, localUrls, project.id, openProject]);
+
+  // PWA file launches use the same media path as the import dialog.
   useEffect(() => {
+    if (!ready) return;
     const win = window as Window & {
       launchQueue?: { setConsumer: (cb: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void };
     };
-    win.launchQueue?.setConsumer((launchParams) => {
-      const handle = launchParams.files?.[0];
+    win.launchQueue?.setConsumer((params) => {
+      const handle = params.files?.[0];
       if (!handle) return;
       void handle.getFile().then(async (file) => {
         if (file.name.endsWith(".json")) {
-          const parsed = normalizeProject(JSON.parse(await file.text()) as Partial<ScreenForgeProject>);
-          setHistory(createHistoryState(parsed));
-          setPlayheadMs(0);
+          await handleLoadedCapture({ project: normalizeProject(JSON.parse(await file.text())) });
         } else if (file.type.startsWith("video/")) {
-          const url = URL.createObjectURL(file);
-          setVideoUrl(url);
+          await handleLoadedCapture(await videoImport(file));
         }
-      });
+      }).catch((err) => setMediaError(err.message));
     });
-  }, []);
+  }, [ready, handleLoadedCapture]);
+
+  useEffect(() => {
+    const url = project.stage.customWallpaperUrl;
+    setWallpaperImg(null);
+    if (!url?.startsWith("data:image/")) return;
+    const img = new Image();
+    img.onload = () => setWallpaperImg(img);
+    img.src = url;
+    return () => { img.onload = null; };
+  }, [project.stage.customWallpaperUrl]);
+
+  useEffect(() => {
+    const frame = mapTimelineToSourceMs(project.videoSegments, playheadMs);
+    if (!frame) return;
+    const muted = project.audio.muted || frame.muted;
+    for (const el of [videoEl, webcamEl, audioRef.current]) {
+      if (!el) continue;
+      el.muted = muted || playbackRate < 0 || el === webcamEl || (el === videoEl && Boolean(audioUrl));
+      el.volume = Math.min(1, project.audio.volume);
+      el.playbackRate = Math.min(16, Math.max(0.25, Math.abs(playbackRate) * frame.speed));
+      const seconds = frame.sourceMs / 1000;
+      if (el.readyState >= 1 && Math.abs(el.currentTime - seconds) > (isPlaying && playbackRate > 0 ? 0.09 : 0.002)) {
+        el.currentTime = seconds;
+      }
+    }
+  }, [project, playheadMs, isPlaying, playbackRate, videoEl, webcamEl, audioUrl]);
 
   // 60fps Cinema Playback Loop
   useEffect(() => {
-    if (!isPlaying) {
-      videoElRef.current?.pause();
-      webcamElRef.current?.pause();
-      return;
+    for (const el of [videoEl, webcamEl, audioRef.current]) {
+      if (!el) continue;
+      if (!isPlaying || playbackRate <= 0) el.pause();
+      else void el.play().catch(() => {});
     }
-
-    if (videoElRef.current && videoUrl) {
-      videoElRef.current.playbackRate = Math.max(0.25, Math.abs(playbackRate));
-      void videoElRef.current.play().catch(() => {});
-    }
-    if (webcamElRef.current && webcamUrl) {
-      webcamElRef.current.playbackRate = Math.max(0.25, Math.abs(playbackRate));
-      void webcamElRef.current.play().catch(() => {});
-    }
+    if (!isPlaying) return;
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -203,7 +282,7 @@ export function App() {
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying, playbackRate, durationMs, videoUrl, webcamUrl]);
+  }, [isPlaying, playbackRate, durationMs, videoEl, webcamEl, audioUrl]);
 
   const handleToggleLocale = () => {
     setLocale((prev) => {
@@ -304,40 +383,23 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleSplit, handleAddZoom, project, selectedZoomId]);
 
-  const handleLoadedCapture = (payload: ImportedCapturePayload) => {
-    setIsPlaying(false);
-    setVideoUrl(payload.videoUrl ?? null);
-    setWebcamUrl(payload.webcamUrl ?? null);
-    setHistory(createHistoryState(payload.project));
-    setSelectedZoomId(payload.project.zoomClips[0]?.id ?? null);
-    setSelectedSegmentId(payload.project.videoSegments[0]?.id ?? null);
-    setPlayheadMs(payload.project.source.syntheticDemo ? 2650 : 0);
-  };
-
   const handleUploadWallpaper = (file: File) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      setWallpaperImg(img);
-      setHistory((h) =>
-        commitProjectEdit(h, (p) =>
-          updateStageStyle(p, { wallpaperPreset: "custom", customWallpaperUrl: url }),
-        ),
-      );
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      setHistory((h) => commitProjectEdit(h, (p) =>
+        updateStageStyle(p, { wallpaperPreset: "custom", customWallpaperUrl: url })));
     };
-    img.src = url;
+    reader.readAsDataURL(file);
   };
 
   const handleSelectProject = async (id: string) => {
     try {
-      const loaded = await apiGetProject(id);
-      setIsPlaying(false);
-      setHistory(createHistoryState(loaded));
-      setSelectedZoomId(loaded.zoomClips[0]?.id ?? null);
-      setSelectedSegmentId(loaded.videoSegments[0]?.id ?? null);
-      setPlayheadMs(loaded.source.syntheticDemo ? 2650 : 0);
-    } catch {
-      // ignore
+      if (ready && !attaching) await apiSaveProject(project);
+      const current = await apiOpenProject(id);
+      openProject(current.project, current.missingMedia);
+    } catch (err) {
+      setMediaError((err as Error).message);
     }
   };
 
@@ -346,9 +408,7 @@ export function App() {
       const created = await apiCreateDemoProject(`Demo ${projectsList.length + 1}`);
       const list = await apiListProjects();
       setProjectsList(list);
-      setHistory(createHistoryState(created));
-      setSelectedZoomId(created.zoomClips[0]?.id ?? null);
-      setPlayheadMs(2650);
+      openProject(created);
     } catch {
       // ignore
     }
@@ -370,7 +430,7 @@ export function App() {
       {/* Hidden backing video elements for real local/recorded multi-track playback */}
       {videoUrl && (
         <video
-          ref={videoElRef}
+          key={videoUrl} ref={setVideoEl}
           src={videoUrl}
           playsInline
           muted={project.audio.muted}
@@ -378,7 +438,27 @@ export function App() {
         />
       )}
       {webcamUrl && (
-        <video ref={webcamElRef} src={webcamUrl} playsInline muted style={{ display: "none" }} />
+        <video key={webcamUrl} ref={setWebcamEl} src={webcamUrl} playsInline muted style={{ display: "none" }} />
+      )}
+
+      {audioUrl && <audio key={audioUrl} ref={audioRef} src={audioUrl} preload="auto" />}
+      {(missing.length > 0 || mediaError) && (
+        <div className="media-relink" role="alert">
+          {mediaError && <span>{mediaError}</span>}
+          {missing.map((kind) => (
+            <label className="btn btn-sm" key={kind}>
+              {locale === "zh" ? "找不到素材，重新选择" + ({video:"录屏",webcam:"摄像头录像",audio:"音频"})[kind]
+                : "Missing media · Relink " + kind}
+              <input type="file" hidden disabled={attaching} data-testid={`relink-${kind}`}
+                accept={kind === "audio" ? "audio/*" : "video/mp4,video/webm"}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void handleLoadedCapture({ project, files: { [kind]: file } })
+                    .catch((err) => setMediaError(err.message));
+                }} />
+            </label>
+          ))}
+        </div>
       )}
 
       <TopBar
@@ -394,8 +474,8 @@ export function App() {
         onChangeAspectRatio={(ratio: AspectRatio) =>
           setHistory((h) => commitProjectEdit(h, (p) => updateStageStyle(p, { aspectRatio: ratio })))
         }
-        onOpenCapture={() => setShowCaptureModal(true)}
-        onOpenExport={() => setShowExportDrawer(true)}
+        onOpenCapture={() => { setIsPlaying(false); setShowCaptureModal(true); }}
+        onOpenExport={() => { setIsPlaying(false); setShowExportDrawer(true); }}
         syncNotice={syncNotice}
       />
 
@@ -409,8 +489,8 @@ export function App() {
           playbackRate={playbackRate}
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
-          videoEl={videoElRef.current}
-          webcamEl={webcamElRef.current}
+          videoEl={videoEl}
+          webcamEl={webcamEl}
           wallpaperImg={wallpaperImg}
           selectedZoomId={selectedZoomId}
           onTogglePlay={() => setIsPlaying((v) => !v)}
@@ -565,8 +645,9 @@ export function App() {
           project={project}
           evaluator={evaluator}
           health={health}
-          videoEl={videoElRef.current}
-          webcamEl={webcamElRef.current}
+          audioUrl={audioUrl}
+          videoEl={videoEl}
+          webcamEl={webcamEl}
           wallpaperImg={wallpaperImg}
           onClose={() => setShowExportDrawer(false)}
         />

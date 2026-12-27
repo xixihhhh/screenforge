@@ -9,10 +9,9 @@ import {
   exportSrt,
   exportVtt,
   getTimelineDurationMs,
-  resolveOutputDimensions,
 } from "../../../src/browser-engine.js";
 import { type Locale, MESSAGES } from "../i18n.js";
-import { renderStageFrame } from "../canvas/stage-renderer.js";
+import { renderBrowserWebM } from "../lib/browser-media.js";
 import {
   type StudioHealth,
   type StudioRenderJob,
@@ -30,6 +29,7 @@ interface ExportDrawerProps {
   health: StudioHealth;
   videoEl: HTMLVideoElement | null;
   webcamEl: HTMLVideoElement | null;
+  audioUrl?: string | null;
   wallpaperImg: HTMLImageElement | null;
   onClose: () => void;
 }
@@ -48,6 +48,7 @@ export function ExportDrawer({
   health,
   videoEl,
   webcamEl,
+  audioUrl = null,
   wallpaperImg,
   onClose,
 }: ExportDrawerProps) {
@@ -61,10 +62,12 @@ export function ExportDrawer({
   const [webmError, setWebmError] = useState<string | null>(null);
   const [activeJob, setActiveJob] = useState<StudioRenderJob | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const exportAbort = useRef<AbortController | null>(null);
   const unsubRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     return () => {
+      exportAbort.current?.abort();
       unsubRef.current?.();
     };
   }, []);
@@ -74,7 +77,7 @@ export function ExportDrawer({
       buildFfmpegRenderPlan(project, {
         preset,
         fps,
-        useSyntheticInput: Boolean(project.source.syntheticDemo),
+        useSyntheticInput: project.source.syntheticDemo === true && !project.source.videoPath && !project.source.assetId,
       }),
     [project, preset, fps],
   );
@@ -84,64 +87,21 @@ export function ExportDrawer({
     setFps(defaultFps);
   };
 
-  // 100% Offline Browser WebM Render via Canvas2D + MediaRecorder
   const handleBrowserWebmExport = async () => {
+    const controller = new AbortController();
+    exportAbort.current = controller;
     setWebmError(null);
-    if (typeof MediaRecorder === "undefined") {
-      setWebmError("MediaRecorder is not supported in this browser.");
-      return;
-    }
     setWebmBusy(true);
     setWebmProgress(1);
-
     try {
-      const dim = resolveOutputDimensions(project.stage.aspectRatio, "1080p");
-      const scale = Math.min(1, 1280 / Math.max(dim.width, dim.height));
-      const outW = Math.round((dim.width * scale) / 2) * 2;
-      const outH = Math.round((dim.height * scale) / 2) * 2;
-
-      const offscreen = document.createElement("canvas");
-      offscreen.width = outW;
-      offscreen.height = outH;
-      const ctx = offscreen.getContext("2d");
-      if (!ctx) throw new Error("Canvas 2D context unavailable.");
-
-      const exportFps = 30;
-      const stream = offscreen.captureStream(exportFps);
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-        ? "video/webm;codecs=vp9"
-        : "video/webm";
-      const chunks: Blob[] = [];
-      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunks.push(ev.data);
-      };
-
-      const donePromise = new Promise<Blob>((resolve) => {
-        recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
-      });
-
-      recorder.start(200);
-      const durationMs = getTimelineDurationMs(project);
-      const stepMs = 1000 / exportFps;
-      const totalFrames = Math.max(1, Math.ceil(durationMs / stepMs));
-
-      for (let i = 0; i < totalFrames; i++) {
-        const tlMs = Math.min(durationMs, i * stepMs);
-        const frame = evaluator.at(tlMs);
-        renderStageFrame(ctx, project, frame, outW, outH, { videoEl, webcamEl, wallpaperImg });
-        if (i % 5 === 0) {
-          setWebmProgress(Math.min(99, Math.round((i / totalFrames) * 100)));
-        }
-        await new Promise((r) => window.setTimeout(r, Math.round(stepMs * 0.55)));
-      }
-
-      recorder.stop();
-      const blob = await donePromise;
+      const blob = await renderBrowserWebM(project, evaluator, {
+        videoEl, webcamEl, audioUrl, wallpaperImg,
+      }, setWebmProgress, controller.signal);
+      controller.signal.throwIfAborted();
+      downloadBlob(`${project.id}-preview.webm`, blob);
       setWebmProgress(100);
-      downloadBlob(`${project.id}-master.webm`, blob);
     } catch (err) {
-      setWebmError((err as Error).message || "WebM export failed.");
+      if (!controller.signal.aborted) setWebmError((err as Error).message || "WebM export failed.");
     } finally {
       setWebmBusy(false);
     }
@@ -156,7 +116,7 @@ export function ExportDrawer({
       const { job } = await apiStartRender(project.id, {
         preset,
         fps,
-        useSyntheticInput: Boolean(project.source.syntheticDemo),
+        useSyntheticInput: project.source.syntheticDemo === true && !project.source.videoPath && !project.source.assetId,
       });
       setActiveJob(job);
       unsubRef.current = subscribeRenderStream(job.id, {
@@ -208,7 +168,7 @@ export function ExportDrawer({
             <div className="section-label">
               <span>{t.browserWebmTitle}</span>
               <span className="tabular" style={{ color: "var(--emerald)" }}>
-                100% Offline
+                720p · 30 fps
               </span>
             </div>
             <p style={{ margin: 0, fontSize: 12, color: "var(--ink-secondary)" }}>{t.browserWebmDesc}</p>

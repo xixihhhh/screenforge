@@ -3,6 +3,8 @@ import {
   type CursorEvent,
   type CursorTrack,
   type ModifierKey,
+  type MediaKind,
+  defaultWebcamTrack,
   type ScreenForgeProject,
   createDemoProject,
   detectSilenceFromSamples,
@@ -10,18 +12,37 @@ import {
   normalizeProject,
   parseCursorTrack,
 } from "../../../src/browser-engine.js";
+import { readVideoInfo } from "../lib/browser-media.js";
 import { type Locale, MESSAGES } from "../i18n.js";
 
 export interface ImportedCapturePayload {
   project: ScreenForgeProject;
-  videoUrl?: string | null;
-  webcamUrl?: string | null;
+  files?: Partial<Record<MediaKind, Blob>>;
 }
 
 interface CaptureModalProps {
   locale: Locale;
   onClose: () => void;
-  onLoaded: (payload: ImportedCapturePayload) => void;
+  onLoaded: (payload: ImportedCapturePayload) => Promise<void>;
+}
+
+export async function videoImport(file: File, pendingTrack?: CursorTrack | null): Promise<ImportedCapturePayload> {
+  const source = await readVideoInfo(file);
+  const track = pendingTrack ?? {
+    version: "1.0" as const,
+    sourceWidth: source.width, sourceHeight: source.height, durationMs: source.durationMs, events: [],
+  };
+  const auto = track.events.length ? generateAutoZoom(track) : { zoomClips: [], keystrokes: [] };
+  const project = normalizeProject({
+    id: `local-${Date.now().toString(36)}`,
+    name: file.name.replace(/\.[^.]+$/, ""),
+    source: { ...source, syntheticDemo: false },
+    zoomClips: auto.zoomClips,
+    keystrokes: auto.keystrokes,
+    webcam: { ...defaultWebcamTrack(), enabled: false },
+    cursorTrack: track,
+  });
+  return { project, files: { video: file } };
 }
 
 function collectModifiers(e: KeyboardEvent): ModifierKey[] {
@@ -38,6 +59,10 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
   const [tab, setTab] = useState<"record" | "import">("record");
   const [includeWebcam, setIncludeWebcam] = useState(true);
   const [includeMic, setIncludeMic] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const optionalAudio = useRef<File | null>(null);
+  const optionalWebcam = useRef<File | null>(null);
+  const mixer = useRef<AudioContext | null>(null);
   const [recording, setRecording] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -61,6 +86,8 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       s.getTracks().forEach((tr) => tr.stop());
     }
     streamsRef.current = [];
+    void mixer.current?.close();
+    mixer.current = null;
   };
 
   useEffect(() => {
@@ -110,8 +137,20 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
     };
   }, [recording]);
 
-  const finishRecording = async () => {
-    const durationMs = Math.max(1200, Math.round(performance.now() - startTimeRef.current));
+  const load = async (read: () => Promise<ImportedCapturePayload>) => {
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      await onLoaded(await read());
+      onClose();
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishRecording = async (): Promise<ImportedCapturePayload> => {
     setRecording(false);
     cleanupStreams();
 
@@ -121,17 +160,17 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
         ? new Blob(webcamChunksRef.current, { type: "video/webm" })
         : null;
 
-    const videoUrl = screenBlob.size > 0 ? URL.createObjectURL(screenBlob) : null;
-    const webcamUrl = webcamBlob && webcamBlob.size > 0 ? URL.createObjectURL(webcamBlob) : null;
+    if (!screenBlob.size) throw new Error("The capture was empty. Try recording again.");
+    const info = await readVideoInfo(screenBlob);
+    const { durationMs, width, height } = info;
 
     // Analyze recorded audio track for dead-air silence locally via Web Audio API
     let waveformPeaks: number[] = [];
     let silenceRegions: ScreenForgeProject["audio"]["silenceRegions"] = [];
-    if (screenBlob.size > 0 && typeof AudioContext !== "undefined") {
+    if (screenBlob.size <= 64 * 1024 * 1024 && typeof OfflineAudioContext !== "undefined") {
       try {
-        const arrayBuf = await screenBlob.arrayBuffer();
-        const audioCtx = new AudioContext();
-        const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+        const audioCtx = new OfflineAudioContext(1, 1, 48000);
+        const decoded = await audioCtx.decodeAudioData(await screenBlob.arrayBuffer());
         const channel = decoded.getChannelData(0);
         const analysis = detectSilenceFromSamples(channel, decoded.sampleRate, {
           thresholdDb: -36,
@@ -141,7 +180,6 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
         });
         waveformPeaks = analysis.waveformPeaks;
         silenceRegions = analysis.silenceRegions;
-        await audioCtx.close();
       } catch {
         // Screen capture had no audio stream; keep graceful empty waveform
       }
@@ -149,8 +187,8 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
 
     const cursorTrack: CursorTrack = {
       version: "1.0",
-      sourceWidth: 1920,
-      sourceHeight: 1080,
+      sourceWidth: width,
+      sourceHeight: height,
       durationMs,
       events: eventsRef.current,
     };
@@ -164,16 +202,13 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       id: `capture-${Date.now().toString(36)}`,
       name: `Screen Recording ${new Date().toLocaleTimeString()}`,
       source: {
-        width: 1920,
-        height: 1080,
-        fps: 60,
-        durationMs,
+        ...info,
         syntheticDemo: false,
       },
       zoomClips: autoZoom.zoomClips,
       keystrokes: autoZoom.keystrokes,
       webcam: {
-        enabled: Boolean(webcamUrl),
+        enabled: Boolean(webcamBlob?.size),
         corner: "bottom-right",
         shape: "squircle",
         sizePct: 16,
@@ -193,8 +228,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       cursorTrack,
     });
 
-    onLoaded({ project, videoUrl, webcamUrl });
-    onClose();
+    return { project, files: { video: screenBlob, ...(webcamBlob?.size ? { webcam: webcamBlob } : {}) } };
   };
 
   const handleStartCapture = async () => {
@@ -211,20 +245,35 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       });
       streamsRef.current.push(displayStream);
 
-      const combinedTracks = [...displayStream.getVideoTracks()];
-      const displayAudio = displayStream.getAudioTracks();
-      if (displayAudio.length > 0) combinedTracks.push(...displayAudio);
+      const combinedTracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
+      const audioTracks = [...displayStream.getAudioTracks()];
 
       if (includeMic) {
         try {
           const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
           streamsRef.current.push(micStream);
-          combinedTracks.push(...micStream.getAudioTracks());
+          audioTracks.push(...micStream.getAudioTracks());
         } catch {
           // Proceed cleanly without mic
         }
       }
 
+      // MediaRecorder takes a single audio track. Mix microphone and tab
+      // audio explicitly instead of silently dropping the second track.
+      if (audioTracks.length > 1) {
+        const context = new AudioContext();
+        mixer.current = context;
+        await context.resume();
+        const mix = context.createMediaStreamDestination();
+        for (const track of audioTracks) {
+          const gain = context.createGain();
+          gain.gain.value = 1 / audioTracks.length;
+          context.createMediaStreamSource(new MediaStream([track])).connect(gain).connect(mix);
+        }
+        combinedTracks.push(...mix.stream.getAudioTracks());
+      } else {
+        combinedTracks.push(...audioTracks);
+      }
       let camStream: MediaStream | null = null;
       if (includeWebcam) {
         try {
@@ -250,8 +299,10 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       screenRec.ondataavailable = (ev) => {
         if (ev.data.size > 0) screenChunksRef.current.push(ev.data);
       };
+      let webcamDone = Promise.resolve();
       screenRec.onstop = () => {
-        void finishRecording();
+        if (webcamRecorderRef.current?.state === "recording") webcamRecorderRef.current.stop();
+        void load(async () => { await webcamDone; return finishRecording(); });
       };
       screenRecorderRef.current = screenRec;
 
@@ -260,13 +311,14 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
         camRec.ondataavailable = (ev) => {
           if (ev.data.size > 0) webcamChunksRef.current.push(ev.data);
         };
+        webcamDone = new Promise<void>((resolve) => { camRec.onstop = () => resolve(); });
         webcamRecorderRef.current = camRec;
         camRec.start(250);
       }
 
       displayStream.getVideoTracks()[0]?.addEventListener("ended", () => {
         if (screenRecorderRef.current?.state === "recording") {
-          webcamRecorderRef.current?.stop();
+          if (webcamRecorderRef.current?.state === "recording") webcamRecorderRef.current.stop();
           screenRecorderRef.current.stop();
         }
       });
@@ -292,53 +344,15 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
     }
   };
 
-  const handleImportVideo = async (file: File) => {
-    setErrorMsg(null);
-    const url = URL.createObjectURL(file);
-    const probe = document.createElement("video");
-    probe.preload = "metadata";
-    probe.src = url;
-    await new Promise<void>((resolve) => {
-      probe.onloadedmetadata = () => resolve();
-      probe.onerror = () => resolve();
-      window.setTimeout(resolve, 2500);
-    });
-
-    const durationMs =
-      Number.isFinite(probe.duration) && probe.duration > 0.2
-        ? Math.round(probe.duration * 1000)
-        : 12000;
-    const width = probe.videoWidth || 1920;
-    const height = probe.videoHeight || 1080;
-
-    const track = pendingCursorTrack ?? {
-      version: "1.0" as const,
-      sourceWidth: width,
-      sourceHeight: height,
-      durationMs,
-      events: [],
-    };
-    const autoZoom = track.events.length > 0 ? generateAutoZoom(track) : { zoomClips: [], keystrokes: [] };
-
-    const project = normalizeProject({
-      id: `local-${Date.now().toString(36)}`,
-      name: file.name.replace(/\.[^.]+$/, ""),
-      source: {
-        videoPath: file.name,
-        width,
-        height,
-        fps: 60,
-        durationMs,
-        syntheticDemo: false,
-      },
-      zoomClips: autoZoom.zoomClips,
-      keystrokes: autoZoom.keystrokes,
-      cursorTrack: track,
-    });
-
-    onLoaded({ project, videoUrl: url, webcamUrl: null });
-    onClose();
-  };
+  const handleImportVideo = (file: File) => load(async () => {
+    const payload = await videoImport(file, pendingCursorTrack);
+    if (optionalAudio.current) payload.files!.audio = optionalAudio.current;
+    if (optionalWebcam.current) {
+      payload.files!.webcam = optionalWebcam.current;
+      payload.project.webcam.enabled = true;
+    }
+    return payload;
+  });
 
   const handleImportCursor = async (file: File) => {
     try {
@@ -355,8 +369,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
     try {
       const text = await file.text();
       const parsed = normalizeProject(JSON.parse(text) as Partial<ScreenForgeProject>);
-      onLoaded({ project: parsed, videoUrl: null, webcamUrl: null });
-      onClose();
+      await load(async () => ({ project: parsed }));
     } catch (err) {
       setErrorMsg(`Invalid .sforge.json: ${(err as Error).message}`);
     }
@@ -367,7 +380,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
       <div className="modal-card">
         <div className="modal-header">
           <strong style={{ fontSize: 14 }}>{t.captureModalTitle}</strong>
-          <button type="button" className="btn btn-sm" onClick={onClose} disabled={recording}>
+          <button type="button" className="btn btn-sm" onClick={onClose} disabled={recording || busy}>
             {t.close}
           </button>
         </div>
@@ -392,6 +405,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
             </button>
           </div>
 
+          {busy && <div role="status">{locale === "zh" ? "正在读取并保存媒体…" : "Reading and saving media…"}</div>}
           {errorMsg && (
             <div
               className="card-block"
@@ -409,7 +423,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                   type="button"
                   className={`switch-btn${includeWebcam ? " on" : ""}`}
                   onClick={() => setIncludeWebcam((v) => !v)}
-                  disabled={recording}
+                  disabled={recording || busy}
                 >
                   <span className="switch-knob" />
                 </button>
@@ -420,7 +434,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                   type="button"
                   className={`switch-btn${includeMic ? " on" : ""}`}
                   onClick={() => setIncludeMic((v) => !v)}
-                  disabled={recording}
+                  disabled={recording || busy}
                 >
                   <span className="switch-knob" />
                 </button>
@@ -462,6 +476,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                 <input
                   id="sf-cursor-import"
                   type="file"
+                  disabled={busy}
                   accept=".json"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -471,12 +486,21 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
               </div>
 
               <div className="card-block">
+                <label className="section-label" htmlFor="sf-webcam-import">{locale === "zh" ? "可选摄像头录像" : "Optional webcam video"}</label>
+                <input id="sf-webcam-import" type="file" accept="video/mp4,video/webm" disabled={busy}
+                  onChange={(e) => { optionalWebcam.current = e.target.files?.[0] ?? null; }} />
+                <label className="section-label" htmlFor="sf-audio-import">{locale === "zh" ? "可选替换音轨" : "Optional replacement audio"}</label>
+                <input id="sf-audio-import" type="file" accept="audio/*" disabled={busy}
+                  onChange={(e) => { optionalAudio.current = e.target.files?.[0] ?? null; }} />
+              </div>
+              <div className="card-block">
                 <label className="section-label" htmlFor="sf-video-import">
                   {t.importVideoLabel}
                 </label>
                 <input
                   id="sf-video-import"
                   type="file"
+                  disabled={busy}
                   accept="video/mp4,video/webm,.mp4,.webm"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -492,6 +516,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                 <input
                   id="sf-proj-import"
                   type="file"
+                  disabled={busy}
                   accept=".json,.sforge.json"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -504,8 +529,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                 type="button"
                 className="btn"
                 onClick={() => {
-                  onLoaded({ project: createDemoProject(), videoUrl: null, webcamUrl: null });
-                  onClose();
+                  void load(async () => ({ project: createDemoProject() }));
                 }}
               >
                 ↺ {t.reloadDemo}

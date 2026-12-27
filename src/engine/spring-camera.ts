@@ -301,6 +301,14 @@ export function evaluateCameraTimeline(
   project: ScreenForgeProject,
   fps = 60,
 ): CameraFrameState[] {
+  return Array.from(iterateCameraFrames(project, fps));
+}
+
+/** Stream frames without retaining the camera path for a long recording. */
+export function* iterateCameraFrames(
+  project: ScreenForgeProject,
+  fps = 60,
+): Generator<CameraFrameState> {
   const safeFps = clamp(fps, 1, 120);
   const durationMs = Math.max(100, getTimelineDurationMs(project));
   const positioned = extractPositionedEvents(project.cursorTrack);
@@ -317,12 +325,14 @@ export function evaluateCameraTimeline(
   const totalFrames = Math.max(1, Math.ceil(durationMs / frameIntervalMs) + 1);
 
   const stepMs = FIXED_STEP_SEC * 1000;
-  let simTimeMs = 0;
+  let simTick = 0;
 
   const advanceTo = (targetTimelineMs: number) => {
-    const steps = Math.max(0, Math.round((targetTimelineMs - simTimeMs) / stepMs));
-    for (let s = 0; s < steps; s++) {
-      simTimeMs += stepMs;
+    // Multiplication by an integer tick matches evaluateCameraAt exactly.
+    // Repeated float addition can skip a boundary at 400ms by one tick.
+    const targetTick = Math.round(targetTimelineMs / stepMs);
+    while (simTick < targetTick) {
+      const simTimeMs = ++simTick * stepMs;
       const mapping = mapTimelineToSourceMs(project.videoSegments, simTimeMs);
       const sourceMs = mapping ? mapping.sourceMs : simTimeMs;
       const rawCur = sampleRawCursorAt(positioned, sourceMs);
@@ -355,7 +365,6 @@ export function evaluateCameraTimeline(
     }
   };
 
-  const frames: CameraFrameState[] = [];
   for (let i = 0; i < totalFrames; i++) {
     const timelineMs = Math.min(durationMs, Math.round(i * frameIntervalMs * 100) / 100);
     advanceTo(timelineMs);
@@ -375,7 +384,7 @@ export function evaluateCameraTimeline(
     const motionBlurAngleRad = speed > 1e-4 ? Math.atan2(camY.velocity, camX.velocity) : 0;
     const { ripples, pressed } = computeActiveRipples(project.cursorTrack, sourceMs);
 
-    frames.push({
+    yield {
       timelineMs,
       sourceMs,
       cx: clamped.cx,
@@ -402,10 +411,8 @@ export function evaluateCameraTimeline(
       activeCaption: findActiveCaption(project.audio.captions, sourceMs),
       webcamScaleFactor: computeWebcamScaleFactor(project, clamped.scale),
       muted: Boolean(project.audio.muted || mapping?.muted),
-    });
+    };
   }
-
-  return frames;
 }
 
 /**
@@ -544,7 +551,7 @@ export function createCameraEvaluator(
 
       return {
         timelineMs: clampedMs,
-        sourceMs: lerp(a.sourceMs, b.sourceMs),
+        sourceMs: mapTimelineToSourceMs(project.videoSegments, clampedMs)?.sourceMs ?? clampedMs,
         cx: clamped.cx,
         cy: clamped.cy,
         scale: clamped.scale,

@@ -2,13 +2,17 @@
  * Real Local FFmpeg 4K 60fps MP4, WebM & 2-Pass Palette GIF Renderer.
  *
  * Executes compiled plans from `ffmpeg-plan.ts` via child_process `spawn("ffmpeg")`,
- * probes media inputs via `ffprobe`, parses `-progress pipe:1` for live percentage updates,
+ * probes media inputs via `ffprobe`, streams composited frames with bounded backpressure,
  * and cleans up temporary palette artifacts cleanly.
  */
+import { createInterface } from "node:readline";
+import { randomUUID } from "node:crypto";
+import { verifyAsset } from "./asset-integrity.js";
+import type { StageInputs } from "./frame-compositor.js";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { type RenderPreset, type ScreenForgeProject, clamp } from "../types/project.js";
+import { existsSync, mkdirSync, rmSync, statSync, renameSync } from "node:fs";
+import { dirname, extname, resolve } from "node:path";
+import { type RenderPreset, type ScreenForgeProject } from "../types/project.js";
 import {
   type CompiledFfmpegPlan,
   type FfmpegPlanOptions,
@@ -21,14 +25,8 @@ export interface FfmpegAvailability {
   binary: string;
 }
 
-export interface MediaProbeInfo {
-  hasVideo: boolean;
-  hasAudio: boolean;
-  width: number;
-  height: number;
-  durationSec: number;
-  fps: number;
-}
+export type { MediaProbeInfo } from "../types/project.js";
+import type { MediaProbeInfo } from "../types/project.js";
 
 export interface RenderProgressEvent {
   passIndex: number;
@@ -95,6 +93,29 @@ export async function checkFfmpegAvailability(
   };
 }
 
+// MediaRecorder WebM files frequently lack Duration and report a nominal
+// 1000 Hz timebase. Inspect packet timestamps without buffering a long capture.
+async function packetTiming(path: string, ffprobe: string, video: boolean) {
+  const child = spawn(ffprobe, [
+    "-v", "error", "-select_streams", video ? "v:0" : "a:0",
+    "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", path,
+  ], { stdio: ["ignore", "pipe", "ignore"] });
+  const done = new Promise<number | null>((resolve) => child.on("close", resolve));
+  child.on("error", () => {});
+  let start = Infinity, end = 0, count = 0, tail = 0;
+  for await (const line of createInterface({ input: child.stdout })) {
+    const [pts, duration] = line.split(",").map(Number);
+    if (pts === undefined || !Number.isFinite(pts)) continue;
+    start = Math.min(start, pts);
+    if (pts >= end) { end = pts; tail = duration || 0; }
+    count++;
+  }
+  if (await done !== 0 || !count) return { durationSec: 0, fps: 0 };
+  const span = end - start;
+  const durationSec = span + (tail || (count > 1 ? span / (count - 1) : 0));
+  return { durationSec, fps: video && durationSec ? count / durationSec : 0 };
+}
+
 export async function probeMedia(
   mediaPath: string,
   ffprobeBin = "ffprobe",
@@ -115,33 +136,49 @@ export async function probeMedia(
     const parsed = JSON.parse(res.stdout) as {
       streams?: Array<{
         codec_type?: string;
+        codec_name?: string;
+        channels?: number;
+        sample_rate?: string;
+        side_data_list?: Array<{ rotation?: number }>;
+        disposition?: { attached_pic?: number };
+        duration?: string;
         width?: number;
         height?: number;
         r_frame_rate?: string;
         avg_frame_rate?: string;
       }>;
-      format?: { duration?: string };
+      format?: { duration?: string; format_name?: string };
     };
     const streams = parsed.streams ?? [];
-    const vStream = streams.find((s) => s.codec_type === "video");
+    const vStream = streams.find((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
     const aStream = streams.find((s) => s.codec_type === "audio");
 
-    let fps = 30;
-    const rateStr = vStream?.avg_frame_rate || vStream?.r_frame_rate || "30/1";
-    const [numStr, denStr] = rateStr.split("/");
-    const num = Number(numStr);
-    const den = Number(denStr ?? "1");
-    if (Number.isFinite(num) && Number.isFinite(den) && den > 0 && num > 0) {
-      fps = Math.round((num / den) * 100) / 100;
+    const rate = (raw?: string) => {
+      const [num, den = 1] = (raw ?? "").split("/").map(Number);
+      return num && den && num > 0 && den > 0 ? num / den : 0;
+    };
+    let fps = rate(vStream?.avg_frame_rate) || rate(vStream?.r_frame_rate);
+    let durationSec = Number(vStream?.duration) || Number(parsed.format?.duration) || Number(aStream?.duration) || 0;
+    if (!durationSec || (vStream && (!fps || fps >= 1000))) {
+      const measured = await packetTiming(mediaPath, ffprobeBin, Boolean(vStream));
+      fps = measured.fps || fps;
+      durationSec = durationSec || measured.durationSec;
     }
-
+    const rotate = vStream?.side_data_list?.some((entry) => Math.abs(entry.rotation ?? 0) % 180 === 90);
     return {
       hasVideo: Boolean(vStream),
       hasAudio: Boolean(aStream),
-      width: Number(vStream?.width ?? 0),
-      height: Number(vStream?.height ?? 0),
-      durationSec: Number(parsed.format?.duration ?? 0),
+      width: Number((rotate ? vStream?.height : vStream?.width) ?? 0),
+      height: Number((rotate ? vStream?.width : vStream?.height) ?? 0),
+      durationSec,
       fps,
+      formatName: parsed.format?.format_name ?? "",
+      videoCodec: vStream?.codec_name,
+      audioTracks: streams.filter((s) => s.codec_type === "audio").map((s) => ({
+        codec: s.codec_name ?? "unknown",
+        channels: s.channels ?? 0,
+        sampleRate: Number(s.sample_rate ?? 0),
+      })),
     };
   } catch {
     return null;
@@ -199,74 +236,57 @@ export async function generateSyntheticTestVideo(
   return absOut;
 }
 
-function runFfmpegPassWithProgress(
+async function encodePass(
   ffmpegBin: string,
-  passArgs: string[],
-  durationMs: number,
+  project: ScreenForgeProject,
+  plan: CompiledFfmpegPlan,
+  inputs: StageInputs,
   passIndex: number,
-  passCount: number,
-  passName: string,
+  temporaryOutput: string,
   onProgress?: (event: RenderProgressEvent) => void,
 ): Promise<void> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const args = ["-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", ...passArgs];
-    const child = spawn(ffmpegBin, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stderr = "";
-    let stdoutBuf = "";
-    let latestFrame = 0;
-    let latestOutTimeMs = 0;
-
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutBuf += chunk.toString("utf8");
-      const lines = stdoutBuf.split(/\r?\n/);
-      stdoutBuf = lines.pop() ?? "";
-      for (const line of lines) {
-        const eq = line.indexOf("=");
-        if (eq <= 0) continue;
-        const key = line.slice(0, eq).trim();
-        const val = line.slice(eq + 1).trim();
-        if (key === "frame") {
-          const parsed = Number(val);
-          if (Number.isFinite(parsed)) latestFrame = parsed;
-        } else if (key === "out_time_us" || key === "out_time_ms") {
-          const parsed = Number(val);
-          if (Number.isFinite(parsed) && parsed >= 0) {
-            latestOutTimeMs = parsed / 1000;
-          }
-        } else if (key === "progress") {
-          const passFrac =
-            val === "end" ? 1 : clamp(latestOutTimeMs / Math.max(100, durationMs), 0, 0.99);
-          const overallPct = Math.round(((passIndex + passFrac) / passCount) * 100);
-          onProgress?.({
-            passIndex,
-            passCount,
-            passName,
-            progress: clamp(overallPct, 0, 100),
-            outTimeMs: Math.round(latestOutTimeMs),
-            frame: latestFrame,
-          });
-        }
-      }
+  const { composeFrames } = await import("./frame-compositor.js");
+  const pass = plan.passes[passIndex]!;
+  const args = pass.args.map((arg) => arg === plan.outputPath ? temporaryOutput : arg);
+  const child = spawn(ffmpegBin, [
+    "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "2", ...args,
+  ], { stdio: ["pipe", "ignore", "pipe"] });
+  let stderr = "";
+  let writeError: Error | null = null;
+  child.stderr.on("data", (data) => { stderr = (stderr + data).slice(-1500); });
+  child.stdin.on("error", (err) => { writeError = err; });
+  child.on("error", (err) => { stderr = err.message; });
+  const done = new Promise<number | null>((resolve) => child.on("close", resolve));
+  let frame = 0;
+  let lastPct = -1;
+  const progress = (fraction: number) => {
+    const pct = Math.floor((passIndex + fraction) * 100 / plan.passes.length);
+    if (lastPct === pct) return;
+    lastPct = pct;
+    onProgress?.({
+      passIndex, passCount: plan.passes.length, passName: pass.name,
+      progress: pct, outTimeMs: Math.round(frame * 1000 / plan.fps), frame,
     });
-
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-
-    child.on("error", (err) => {
-      rejectPromise(new Error(`Failed to spawn ${ffmpegBin}: ${err.message}`));
-    });
-
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolvePromise();
-      } else {
-        rejectPromise(
-          new Error(`FFmpeg pass '${passName}' exited with code ${code}: ${stderr.slice(-800)}`),
-        );
-      }
-    });
-  });
+  };
+  try {
+    for await (const pixels of composeFrames(ffmpegBin, project, plan, inputs)) {
+      if (writeError) throw writeError;
+      await new Promise<void>((resolve, reject) => {
+        child.stdin.write(pixels, (err) => err ? reject(err) : resolve());
+      });
+      frame++;
+      progress(Math.min(0.99, frame / plan.frameCount));
+    }
+    child.stdin.end();
+    const code = await done;
+    if (code !== 0) throw new Error(`FFmpeg exited with code ${code}`);
+    progress(1);
+  } catch (err) {
+    child.stdin.destroy();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await done;
+    throw new Error(`Render pass '${pass.name}': ${(err as Error).message} ${stderr}`.trim());
+  }
 }
 
 /**
@@ -285,17 +305,54 @@ export async function renderProjectWithFfmpeg(
   );
   const absPalette = options.palettePath
     ? resolve(options.palettePath)
-    : `${absOutput}.palette.png`;
+    : `${absOutput}.${randomUUID()}.palette.png`;
 
   const candidateInput = options.inputVideoPath ?? project.source.videoPath;
-  const inputExists = Boolean(candidateInput && existsSync(candidateInput));
-  const useSyntheticInput =
-    options.useSyntheticInput ?? (!inputExists && Boolean(project.source.syntheticDemo));
-
+  const useSyntheticInput = options.useSyntheticInput ??
+    (!candidateInput && !project.source.assetId && project.source.syntheticDemo === true);
+  const inputs: StageInputs = {};
   let hasAudio = options.hasAudio;
-  if (hasAudio === undefined && inputExists && candidateInput && !useSyntheticInput) {
-    const probed = await probeMedia(candidateInput, ffprobeBin);
-    hasAudio = Boolean(probed?.hasAudio);
+  const audioPath = options.inputAudioPath ?? project.audio.sourcePath ?? project.source.audioPath;
+  if (!options.dryRun) {
+    // Check SDK, CLI and MCP entry points as well as the HTTP preflight.
+    // An explicitly selected replacement can be supplied with --input.
+    const paths = {
+      video: useSyntheticInput ? undefined : candidateInput,
+      webcam: project.webcam.enabled ? project.source.webcamPath : undefined,
+      audio: preset !== "gif" && options.hasAudio !== false ? audioPath : undefined,
+    };
+    for (const kind of ["video", "webcam", "audio"] as const) {
+      const path = paths[kind];
+      const asset = project.source.assets?.[kind];
+      if (!asset || !path) continue;
+      if (kind === "video" && options.inputVideoPath && resolve(path) !== resolve(asset.path)
+          && resolve(path) !== resolve(project.source.videoPath ?? "")) continue;
+      if (!await verifyAsset({ ...asset, path }, true)) {
+        throw new Error(`Missing or changed ${kind}. Relink the original file before exporting.`);
+      }
+    }
+    const videoInput = async (path: string | undefined, role: string) => {
+      const media = path && await probeMedia(path, ffprobeBin);
+      if (!media || !media.hasVideo || !media.width || !media.height) {
+        throw new Error(`${role} missing or unreadable. Relink the media in Studio or supply --input. ${path ?? ""}`.trim());
+      }
+      if (resolve(path!) === absOutput) throw new Error("Choose an output file different from the source.");
+      return { ...media, path: resolve(path!) };
+    };
+    if (!useSyntheticInput) {
+      const video = await videoInput(candidateInput, "Source video");
+      inputs.video = video;
+      hasAudio ??= video.hasAudio;
+    }
+    if (project.webcam.enabled && (project.source.webcamPath || project.source.webcamAssetId)) {
+      inputs.webcam = await videoInput(project.source.webcamPath, "Webcam video");
+    }
+    if (audioPath && preset !== "gif" && options.hasAudio !== false) {
+      const audio = await probeMedia(audioPath, ffprobeBin);
+      if (!audio?.hasAudio) throw new Error("Audio missing or unreadable. Relink the audio in Studio.");
+      if (resolve(audioPath) === absOutput) throw new Error("Choose an output file different from the audio source.");
+      hasAudio = true;
+    }
   }
 
   const plan = buildFfmpegRenderPlan(project, {
@@ -305,6 +362,7 @@ export async function renderProjectWithFfmpeg(
     palettePath: absPalette,
     inputVideoPath: candidateInput ? resolve(candidateInput) : undefined,
     useSyntheticInput,
+    inputAudioPath: audioPath ? resolve(audioPath) : undefined,
     hasAudio: Boolean(hasAudio),
   });
 
@@ -318,35 +376,19 @@ export async function renderProjectWithFfmpeg(
     };
   }
 
-  if (!useSyntheticInput && (!candidateInput || !existsSync(candidateInput))) {
-    throw new Error(
-      `Source video file not found: '${candidateInput ?? "(none)"}'. Provide --input <video.mp4> or enable useSyntheticInput.`,
-    );
-  }
-
   mkdirSync(dirname(absOutput), { recursive: true });
-
+  const temp = `${absOutput}.${randomUUID()}${extname(absOutput)}`;
+  const stageProject = useSyntheticInput
+    ? { ...project, source: { ...project.source, syntheticDemo: true, videoPath: undefined } }
+    : project;
   try {
     for (let i = 0; i < plan.passes.length; i++) {
-      const pass = plan.passes[i]!;
-      await runFfmpegPassWithProgress(
-        ffmpegBin,
-        pass.args,
-        plan.durationMs,
-        i,
-        plan.passes.length,
-        pass.name,
-        options.onProgress,
-      );
+      await encodePass(ffmpegBin, stageProject, plan, inputs, i, temp, options.onProgress);
     }
+    renameSync(temp, absOutput);
   } finally {
-    if (preset === "gif" && existsSync(absPalette)) {
-      try {
-        rmSync(absPalette, { force: true });
-      } catch {
-        // Ignore cleanup failure
-      }
-    }
+    rmSync(temp, { force: true });
+    if (preset === "gif") rmSync(absPalette, { force: true });
   }
 
   const stat = statSync(absOutput);

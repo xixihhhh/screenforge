@@ -168,6 +168,10 @@ describe("PWA Build Artifacts Integrity", () => {
     const health = JSON.parse(readFileSync(resolve(docsDir, "api/health"), "utf8"));
     const llmsTxt = readFileSync(resolve(docsDir, "llms.txt"), "utf8");
 
+    expect(indexHtml).toContain('<link rel="canonical" href="https://xixihhhh.github.io/screenforge/"');
+    expect(swJs).toContain('k.startsWith("screenforge-pwa-") && k !== CACHE_NAME');
+    expect(swJs).toContain("url.href.startsWith(self.registration.scope)");
+
     // Every built JS/CSS asset in index.html must be precached in sw.js
     const assetRefs = [...indexHtml.matchAll(/(?:src|href)=["'](\.\/assets\/[^"']+)["']/g)].map(
       (m) => m[1]!,

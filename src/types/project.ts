@@ -3,7 +3,7 @@
  * 100% browser-safe — zero Node-only imports.
  */
 
-export const SCREENFORGE_VERSION = "0.1.0";
+export const SCREENFORGE_VERSION = "0.2.0";
 export const SCREENFORGE_SCHEMA_VERSION = "1.0" as const;
 
 export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:3";
@@ -238,6 +238,8 @@ export interface AudioTrack {
   volume: number;
   muted: boolean;
   silenceCutEnabled: boolean;
+  /** Timeline before applying source-time silence ranges, persisted with the edit. */
+  silenceCutSnapshot?: VideoSegment[];
 }
 
 export interface StageStyle {
@@ -279,7 +281,34 @@ export interface CursorTrack {
   events: CursorEvent[];
 }
 
+export interface MediaProbeInfo {
+  hasVideo: boolean;
+  hasAudio: boolean;
+  width: number;
+  height: number;
+  durationSec: number;
+  fps: number;
+  formatName: string;
+  videoCodec?: string;
+  audioTracks: Array<{ codec: string; channels: number; sampleRate: number }>;
+}
+
+export type MediaKind = "video" | "webcam" | "audio";
+
+export interface MediaAsset {
+  assetId: string;
+  sha256: string;
+  sizeBytes: number;
+  path: string;
+  mimeType: string;
+  probe: MediaProbeInfo;
+}
+
 export interface MediaSourceRef {
+  assetId?: string;
+  webcamAssetId?: string;
+  audioAssetId?: string;
+  assets?: Partial<Record<MediaKind, MediaAsset>>;
   videoPath?: string;
   webcamPath?: string;
   audioPath?: string;
@@ -455,10 +484,10 @@ export function validateProject(raw: unknown): ProjectValidationResult {
 
 export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForgeProject {
   const now = new Date().toISOString();
-  const durationMs = Math.max(500, Math.round(input.source?.durationMs ?? 16000));
-  const width = Math.max(160, Math.round(input.source?.width ?? 1920));
-  const height = Math.max(160, Math.round(input.source?.height ?? 1080));
-  const fps = clamp(Math.round(input.source?.fps ?? 60), 12, 120);
+  const durationMs = Math.max(1, Math.round(input.source?.durationMs ?? 16000));
+  const width = Math.max(1, Math.round(input.source?.width ?? 1920));
+  const height = Math.max(1, Math.round(input.source?.height ?? 1080));
+  const fps = input.source?.fps && input.source.fps > 0 ? input.source.fps : 60;
 
   const stageDefaults = defaultStageStyle();
   const stage: StageStyle = {
@@ -567,6 +596,9 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
     volume: clamp(input.audio?.volume ?? 1, 0, 2),
     muted: Boolean(input.audio?.muted),
     silenceCutEnabled: Boolean(input.audio?.silenceCutEnabled),
+    ...(input.audio?.silenceCutEnabled && Array.isArray(input.audio.silenceCutSnapshot)
+      ? { silenceCutSnapshot: input.audio.silenceCutSnapshot.map((segment) => ({ ...segment })) }
+      : {}),
   };
 
   const cursorTrack: CursorTrack = {

@@ -49,7 +49,7 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it("prints version 0.1.0 and complete help text", async () => {
+  it("prints version 0.2.0 and complete help text", async () => {
     let out = "";
     let err = "";
     const codeV = await runCli(["--version"], {
@@ -147,7 +147,7 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
 
     const res = await runProcess(process.execPath, [symlinkBin, "--version"]);
     expect(res.code).toBe(0);
-    expect(res.stdout.trim()).toBe("0.1.0");
+    expect(res.stdout.trim()).toBe("0.2.0");
   });
 
   it("exposes all exact 8 MCP tools in tools/list", async () => {

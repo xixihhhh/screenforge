@@ -6,7 +6,7 @@
  * - Provides SQLite project CRUD, live SSE FFmpeg render queue subscription,
  *   and 100% offline browser file download helpers.
  */
-import type { ProjectSummary, RenderPreset, ScreenForgeProject } from "../../../src/browser-engine.js";
+import type { MediaKind, ProjectSummary, RenderPreset, ScreenForgeProject } from "../../../src/browser-engine.js";
 
 export interface StudioHealth {
   ok: boolean;
@@ -47,7 +47,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: "screenforge",
-        version: "0.1.0",
+        version: "0.2.0",
         mode: "browser-offline",
         ffmpegAvailable: false,
       };
@@ -57,7 +57,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: data.name ?? "screenforge",
-        version: data.version ?? "0.1.0",
+        version: data.version ?? "0.2.0",
         mode: "local-studio",
         ffmpegAvailable: Boolean(data.ffmpegAvailable),
         ffmpegVersion: data.ffmpegVersion ?? null,
@@ -70,7 +70,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
   return {
     ok: true,
     name: "screenforge",
-    version: "0.1.0",
+    version: "0.2.0",
     mode: "browser-offline",
     ffmpegAvailable: false,
   };
@@ -83,11 +83,26 @@ export async function apiListProjects(): Promise<ProjectSummary[]> {
   return data.projects ?? [];
 }
 
-export async function apiGetProject(id: string): Promise<ScreenForgeProject> {
+export async function apiOpenProject(id: string): Promise<{ project: ScreenForgeProject; missingMedia: MediaKind[] }> {
   const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Failed to load project '${id}' (${res.status})`);
-  const data = (await res.json()) as { project: ScreenForgeProject };
-  return data.project;
+  const data = (await res.json()) as { project: ScreenForgeProject; missingMedia?: MediaKind[] };
+  return { project: data.project, missingMedia: data.missingMedia ?? [] };
+}
+
+export function apiMediaUrl(projectId: string, kind: MediaKind, assetId: string) {
+  return `/api/projects/${encodeURIComponent(projectId)}/media?kind=${kind}&assetId=${encodeURIComponent(assetId)}`;
+}
+
+export async function apiUploadMedia(projectId: string, kind: MediaKind, blob: Blob): Promise<ScreenForgeProject> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/media?kind=${kind}`, {
+    method: "POST",
+    headers: { "Content-Type": blob.type || "application/octet-stream" },
+    body: blob,
+  });
+  const result = await res.json() as { project: ScreenForgeProject; error?: string };
+  if (!res.ok) throw new Error(result.error || "Could not save this recording.");
+  return result.project;
 }
 
 export async function apiCreateDemoProject(name?: string): Promise<ScreenForgeProject> {
@@ -121,7 +136,7 @@ export async function apiStartRender(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(options),
   });
-  if (!res.ok) throw new Error(`Render start failed (${res.status})`);
+  if (!res.ok) throw new Error((await res.json()).error ?? `Render start failed (${res.status})`);
   return (await res.json()) as { job: StudioRenderJob };
 }
 

@@ -1,16 +1,4 @@
-/**
- * Pure FFmpeg Filtergraph & Multi-Pass Render Plan Compiler.
- *
- * Compiles ScreenForge 5-track timelines + 2nd-order spring camera paths + stage framing
- * + audio silence cuts into executable FFmpeg arguments for:
- * - `1080p` H.264 MP4 (`libx264`, `yuv420p`, `+faststart`)
- * - `4k` 60fps H.264 MP4 mastering (`3840x2160` for 16:9)
- * - `webm` VP9 + Opus
- * - `gif` 2-Pass Palette GIF (`palettegen` -> `paletteuse` Bayer dithering)
- *
- * 100% browser-safe — zero Node imports! Can be used offline in browser Studio to display
- * and copy exact CLI/FFmpeg render commands, and consumed by `ffmpeg-renderer.ts` on Node.
- */
+/** Browser-safe encoder plan. The local compositor supplies one RGBA frame per tick. */
 import {
   type RenderPreset,
   type ScreenForgeProject,
@@ -18,7 +6,7 @@ import {
   clamp,
   resolveOutputDimensions,
 } from "../types/project.js";
-import { evaluateCameraTimeline } from "../engine/spring-camera.js";
+import { FIXED_PHYSICS_HZ, iterateCameraFrames } from "../engine/spring-camera.js";
 import { getTimelineDurationMs } from "../engine/timeline.js";
 
 export interface FfmpegPlanOptions {
@@ -29,9 +17,10 @@ export interface FfmpegPlanOptions {
   palettePath?: string;
   /** Whether the input file includes an audio stream (default: false unless probed/specified) */
   hasAudio?: boolean;
-  /** Max piecewise knots for FFmpeg zoompan expression (default: 28 for clean parser budget) */
+  inputAudioPath?: string;
+  /** @deprecated Every output frame now samples the full spring trajectory. */
   maxCameraKnots?: number;
-  /** Optional synthetic lavfi input (`testsrc2`) when rendering demo without a capture video */
+  /** Explicitly render the built-in demo instead of reading a capture. */
   useSyntheticInput?: boolean;
 }
 
@@ -52,17 +41,13 @@ export interface CompiledFfmpegPlan {
   backgroundHex: string;
   hasZoomAnimation: boolean;
   cameraKnotCount: number;
+  frameCount: number;
+  physicsHz: number;
+  compositor: "canvas-rgba";
   segmentCount: number;
   outputPath: string;
   passes: FfmpegPassSpec[];
   cliCommand: string;
-}
-
-interface CameraKnot {
-  tSec: number;
-  scale: number;
-  vx: number;
-  vy: number;
 }
 
 function toEven(n: number): number {
@@ -87,81 +72,6 @@ function resolveStageBgHex(project: ScreenForgeProject): string {
   return "0x151820";
 }
 
-/**
- * Samples & adaptively decimates the spring camera trajectory into a bounded list of knots
- * so FFmpeg's expression evaluator executes smoothly with O(1) recursion depth.
- */
-function sampleCameraKnots(project: ScreenForgeProject, maxKnots: number): CameraKnot[] {
-  const sampleFps = 12;
-  const frames = evaluateCameraTimeline(project, sampleFps);
-  if (frames.length === 0) {
-    return [{ tSec: 0, scale: 1, vx: 0, vy: 0 }];
-  }
-
-  const allKnots: CameraKnot[] = frames.map((f) => ({
-    tSec: f.timelineMs / 1000,
-    scale: f.scale,
-    vx: f.viewport.x,
-    vy: f.viewport.y,
-  }));
-
-  if (allKnots.length <= maxKnots) {
-    return allKnots;
-  }
-
-  // Uniformly downsample while preserving first & last knots
-  const out: CameraKnot[] = [];
-  const step = (allKnots.length - 1) / (maxKnots - 1);
-  for (let i = 0; i < maxKnots; i++) {
-    const idx = Math.min(allKnots.length - 1, Math.round(i * step));
-    out.push(allKnots[idx]!);
-  }
-  return out;
-}
-
-/**
- * Builds a flat (non-nested) piecewise-linear FFmpeg expression over time variable `T = on/fps`.
- */
-function buildPiecewiseExpr(
-  knots: readonly CameraKnot[],
-  getter: (k: CameraKnot) => number,
-  fps: number,
-  fallbackValue: number,
-): string {
-  if (knots.length === 0) return fmtNum(fallbackValue);
-  if (knots.length === 1) return fmtNum(getter(knots[0]!));
-
-  // Check if constant across timeline
-  const firstVal = getter(knots[0]!);
-  const isConstant = knots.every((k) => Math.abs(getter(k) - firstVal) < 0.0015);
-  if (isConstant) return fmtNum(firstVal);
-
-  const tVar = `(on/${fps})`;
-  const terms: string[] = [];
-
-  for (let i = 0; i < knots.length - 1; i++) {
-    const a = knots[i]!;
-    const b = knots[i + 1]!;
-    const dt = b.tSec - a.tSec;
-    if (dt <= 1e-4) continue;
-    const va = getter(a);
-    const vb = getter(b);
-    const slope = (vb - va) / dt;
-    const cond =
-      i === knots.length - 2
-        ? `gte(${tVar},${fmtNum(a.tSec, 3)})`
-        : `gte(${tVar},${fmtNum(a.tSec, 3)})*lt(${tVar},${fmtNum(b.tSec, 3)})`;
-    const valExpr =
-      Math.abs(slope) < 1e-4
-        ? fmtNum(va)
-        : `(${fmtNum(va)}+(${fmtNum(slope)})*(${tVar}-${fmtNum(a.tSec, 3)}))`;
-    terms.push(`${cond}*${valExpr}`);
-  }
-
-  if (terms.length === 0) return fmtNum(fallbackValue);
-  return terms.join("+");
-}
-
 function buildAtempoChain(speed: number): string {
   // FFmpeg atempo supports [0.5, 2.0] per stage; chain safely for wider speeds
   let remaining = clamp(speed, 0.25, 8.0);
@@ -182,17 +92,18 @@ function buildAtempoChain(speed: number): string {
 
 export function formatCliRenderCommand(
   projectPath: string,
-  options: { outputPath?: string; preset?: RenderPreset; fps?: number; inputVideoPath?: string } = {},
+  options: { outputPath?: string; preset?: RenderPreset; fps?: number; inputVideoPath?: string; useSyntheticInput?: boolean } = {},
 ): string {
   const preset = options.preset ?? "1080p";
   const fps = options.fps ?? (preset === "gif" ? 15 : 60);
   const ext = preset === "gif" ? "gif" : preset === "webm" ? "webm" : "mp4";
   const out = options.outputPath ?? `screenforge-export-${preset}.${ext}`;
   const parts = ["screenforge", "render", projectPath, "-o", out, "--res", preset, "--fps", String(fps)];
-  if (options.inputVideoPath) {
+  if (options.useSyntheticInput) parts.push("--synthetic");
+  else if (options.inputVideoPath) {
     parts.push("--input", options.inputVideoPath);
   }
-  return parts.join(" ");
+  return parts.map((p) => /[\s"]/.test(p) ? JSON.stringify(p) : p).join(" ");
 }
 
 /**
@@ -212,117 +123,58 @@ export function buildFfmpegRenderPlan(
   const paddingFrac = clamp(project.stage.paddingPct, 0, 24) / 100;
   const innerWidth = toEven(dims.width * (1 - paddingFrac * 2));
   const innerHeight = toEven(dims.height * (1 - paddingFrac * 2));
-  const durationMs = Math.max(200, getTimelineDurationMs(project));
-  const durationSec = durationMs / 1000;
+  const durationMs = Math.max(1, getTimelineDurationMs(project));
   const bgHex = resolveStageBgHex(project);
 
   const ext = preset === "gif" ? "gif" : preset === "webm" ? "webm" : "mp4";
   const outputPath = options.outputPath ?? `${project.id}-${preset}.${ext}`;
   const palettePath = options.palettePath ?? `${outputPath}.palette.png`;
-  const inputVideoPath = options.inputVideoPath ?? project.source.videoPath ?? `${project.id}.mp4`;
-  const useSynthetic = Boolean(options.useSyntheticInput);
-  const hasAudio = Boolean(options.hasAudio) && !useSynthetic && preset !== "gif" && !project.audio.muted;
-
+  const inputVideoPath = options.inputVideoPath ?? project.source.videoPath;
+  const useSynthetic = options.useSyntheticInput ?? (!inputVideoPath && project.source.syntheticDemo === true);
+  const audioPath = options.inputAudioPath ?? project.audio.sourcePath ?? project.source.audioPath ?? inputVideoPath;
+  const hasAudio = Boolean(options.hasAudio) && preset !== "gif";
   const segments = [...project.videoSegments].sort((a, b) => a.startMs - b.startMs);
-  const maxKnots = clamp(options.maxCameraKnots ?? 28, 4, 48);
-  const knots = sampleCameraKnots(project, maxKnots);
-  const hasZoomAnimation = knots.some((k) => k.scale > 1.015);
+  const frameCount = Math.ceil(durationMs * fps / 1000);
+  let hasZoomAnimation = false;
+  if (project.zoomClips.length) {
+    for (const sample of iterateCameraFrames(project, fps)) {
+      if (sample.scale > 1.001) {
+        hasZoomAnimation = true;
+        break;
+      }
+    }
+  }
 
-  const filterChains: string[] = [];
-
-  // 1. Cut & speed-remap video segments (and audio if present)
-  const needsTrimConcat =
-    segments.length > 1 ||
-    (segments.length === 1 &&
-      (segments[0]!.sourceInMs > 0 ||
-        Math.abs(segments[0]!.speed - 1) > 0.001 ||
-        segments[0]!.endMs < project.source.durationMs));
-
-  let videoSourceLabel = "[0:v]";
+  const inputArgs = [
+    "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size", `${dims.width}x${dims.height}`,
+    "-framerate", String(fps), "-i", "pipe:0",
+  ];
+  const filterChains: string[] = ["[0:v]setsar=1[vstage]"];
   let audioOutLabel: string | null = null;
-
-  if (needsTrimConcat && segments.length > 0) {
-    const vLabels: string[] = [];
-    const aLabels: string[] = [];
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i]!;
-      const segDurSec = Math.max(0.05, (seg.endMs - seg.startMs) / 1000);
-      const startSec = Math.max(0, seg.sourceInMs / 1000);
-      const endSec = startSec + segDurSec * seg.speed;
-      const ptsSpeed = fmtNum(1 / seg.speed, 4);
-      filterChains.push(
-        `[0:v]trim=start=${fmtNum(startSec, 3)}:end=${fmtNum(endSec, 3)},setpts=(PTS-STARTPTS)*${ptsSpeed}[vs${i}]`,
-      );
-      vLabels.push(`[vs${i}]`);
-
-      if (hasAudio) {
-        const atempo = buildAtempoChain(seg.speed);
-        const vol = seg.muted ? "volume=0" : `volume=${fmtNum(project.audio.volume, 2)}`;
-        const audioOps = [
-          `atrim=start=${fmtNum(startSec, 3)}:end=${fmtNum(endSec, 3)}`,
-          "asetpts=PTS-STARTPTS",
-          atempo,
-          vol,
-        ].filter(Boolean);
-        filterChains.push(`[0:a]${audioOps.join(",")}[as${i}]`);
-        aLabels.push(`[as${i}]`);
-      }
+  if (hasAudio) {
+    inputArgs.push("-i", audioPath ?? `${project.id}.mp4`);
+    const labels: string[] = [];
+    for (const [i, seg] of segments.entries()) {
+      const duration = (seg.endMs - seg.startMs) / 1000;
+      const gain = project.audio.muted || seg.muted ? 0 : project.audio.volume;
+      const chain = [
+        `atrim=start=${fmtNum(seg.sourceInMs / 1000, 6)}:duration=${fmtNum(duration * seg.speed, 6)}`,
+        "asetpts=PTS-STARTPTS",
+        buildAtempoChain(seg.speed),
+        `volume=${fmtNum(gain)}`,
+        `apad=whole_dur=${fmtNum(duration, 6)}`,
+        `atrim=duration=${fmtNum(duration, 6)}`,
+      ].filter(Boolean).join(",");
+      labels.push(`[as${i}]`);
+      filterChains.push(`[1:a:0]${chain}[as${i}]`);
     }
-
-    if (vLabels.length === 1) {
-      videoSourceLabel = vLabels[0]!;
-      if (hasAudio) audioOutLabel = aLabels[0]!;
+    if (labels.length > 1) {
+      filterChains.push(`${labels.join("")}concat=n=${labels.length}:v=0:a=1[aout]`);
+      audioOutLabel = "[aout]";
     } else {
-      filterChains.push(`${vLabels.join("")}concat=n=${vLabels.length}:v=1:a=0[vcat]`);
-      videoSourceLabel = "[vcat]";
-      if (hasAudio) {
-        filterChains.push(`${aLabels.join("")}concat=n=${aLabels.length}:v=0:a=1[acat]`);
-        audioOutLabel = "[acat]";
-      }
+      audioOutLabel = labels[0] ?? null;
     }
-  } else if (hasAudio) {
-    filterChains.push(`[0:a]volume=${fmtNum(project.audio.volume, 2)}[aout]`);
-    audioOutLabel = "[aout]";
   }
-
-  // 2. Normalize capture into inner stage frame & apply 2nd-order spring camera zoompan
-  filterChains.push(
-    `${videoSourceLabel}fps=${fps},scale=${innerWidth}:${innerHeight}:force_original_aspect_ratio=decrease,pad=${innerWidth}:${innerHeight}:(ow-iw)/2:(oh-ih)/2:color=${bgHex},setsar=1[vnorm]`,
-  );
-
-  if (hasZoomAnimation) {
-    const zExpr = `max(1,${buildPiecewiseExpr(knots, (k) => k.scale, fps, 1)})`;
-    const vxExpr = buildPiecewiseExpr(knots, (k) => k.vx, fps, 0);
-    const vyExpr = buildPiecewiseExpr(knots, (k) => k.vy, fps, 0);
-    const xExpr = `clip(iw*(${vxExpr}),0,iw-iw/zoom)`;
-    const yExpr = `clip(ih*(${vyExpr}),0,ih-ih/zoom)`;
-    filterChains.push(
-      `[vnorm]zoompan=z='${zExpr}':x='${xExpr}':y='${yExpr}':d=1:s=${innerWidth}x${innerHeight}:fps=${fps}[vcam]`,
-    );
-  } else {
-    filterChains.push(`[vnorm]null[vcam]`);
-  }
-
-  // 3. Stage wallpaper backdrop + centered framing composite
-  const padX = Math.floor((dims.width - innerWidth) / 2);
-  const padY = Math.floor((dims.height - innerHeight) / 2);
-  if (padX > 0 || padY > 0) {
-    filterChains.push(
-      `color=c=${bgHex}:s=${dims.width}x${dims.height}:r=${fps}:d=${fmtNum(durationSec + 0.25, 3)}[vbg]`,
-    );
-    filterChains.push(`[vbg][vcam]overlay=x=${padX}:y=${padY}:shortest=1[vstage]`);
-  } else {
-    filterChains.push(`[vcam]null[vstage]`);
-  }
-
-  const inputArgs = useSynthetic
-    ? [
-        "-f",
-        "lavfi",
-        "-i",
-        `testsrc2=size=${Math.min(1280, innerWidth)}x${Math.min(720, innerHeight)}:rate=${fps}:duration=${fmtNum(durationSec, 3)}`,
-      ]
-    : ["-i", inputVideoPath];
 
   const passes: FfmpegPassSpec[] = [];
 
@@ -430,7 +282,10 @@ export function buildFfmpegRenderPlan(
     durationMs,
     backgroundHex: bgHex,
     hasZoomAnimation,
-    cameraKnotCount: knots.length,
+    cameraKnotCount: frameCount,
+    physicsHz: FIXED_PHYSICS_HZ,
+    frameCount,
+    compositor: "canvas-rgba",
     segmentCount: segments.length,
     outputPath,
     passes,
@@ -439,6 +294,7 @@ export function buildFfmpegRenderPlan(
       preset,
       fps,
       inputVideoPath: useSynthetic ? undefined : options.inputVideoPath,
+      useSyntheticInput: useSynthetic,
     }),
   };
 }

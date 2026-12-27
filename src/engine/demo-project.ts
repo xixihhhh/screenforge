@@ -242,19 +242,18 @@ export function createDemoProject(options: CreateDemoProjectOptions = {}): Scree
 
   const now = "2026-01-01T00:00:00.000Z";
   const applyCuts = Boolean(options.applySilenceCut);
-  const videoSegments = applyCuts
-    ? silenceAnalysis.videoSegments
-    : [
-        {
-          id: "seg-1",
-          startMs: 0,
-          endMs: durationMs,
-          sourceInMs: 0,
-          muted: false,
-          speed: 1,
-          label: "SaaS Launch Capture",
-        },
-      ];
+  const originalSegments = [
+    {
+      id: "seg-1",
+      startMs: 0,
+      endMs: durationMs,
+      sourceInMs: 0,
+      muted: false,
+      speed: 1,
+      label: "SaaS Launch Capture",
+    },
+  ];
+  const videoSegments = applyCuts ? silenceAnalysis.videoSegments : originalSegments;
 
   return {
     schemaVersion: SCREENFORGE_SCHEMA_VERSION,
@@ -307,6 +306,7 @@ export function createDemoProject(options: CreateDemoProjectOptions = {}): Scree
       volume: 1.0,
       muted: false,
       silenceCutEnabled: applyCuts,
+      ...(applyCuts ? { silenceCutSnapshot: originalSegments } : {}),
     },
     cursorTrack,
     metadata: {

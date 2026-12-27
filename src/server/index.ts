@@ -10,7 +10,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type RenderPreset,
@@ -24,12 +24,13 @@ import {
   detectSilenceFromPeaks,
   detectSilenceFromWav,
 } from "../engine/silence-cut.js";
-import { applySilenceRegionsToSegments, restoreUneditedSegments } from "../engine/timeline.js";
+import { toggleProjectSilenceCut } from "../engine/timeline.js";
 import { exportSrt, exportVtt } from "../export/captions.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
 import { buildFfmpegRenderPlan } from "../render/ffmpeg-plan.js";
 import { checkFfmpegAvailability, renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
+import { bindMedia, boundAsset, mediaKind, missingBindings, registerMedia, streamAsset } from "./media.js";
 import { ProjectStore, type RenderJobRecord } from "../storage/project-store.js";
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
@@ -150,7 +151,7 @@ function applyCors(req: IncomingMessage, res: ServerResponse): void {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
   }
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
 }
 
@@ -172,6 +173,7 @@ export async function createStudioServer(
     dbPath: options.dbPath,
     seedDemoIfEmpty: options.seedDemoIfEmpty,
   });
+  const assetsDir = store.path === ":memory:" ? resolve(".screenforge/assets") : join(dirname(store.path), "assets");
   const staticDir = resolve(options.staticDir ?? defaultStaticDir());
   const renderOutputDir = resolve(options.renderOutputDir ?? ".screenforge/renders");
   const ffmpegInfo = await checkFfmpegAvailability();
@@ -341,7 +343,35 @@ export async function createStudioServer(
             sendJson(res, 404, { error: `Project '${projectId}' not found.` });
             return;
           }
-          sendJson(res, 200, { project });
+          sendJson(res, 200, { project, missingMedia: await missingBindings(project, assetsDir) });
+          return;
+        }
+
+        if (subPath === "/media" && ["POST", "GET", "HEAD"].includes(method)) {
+          const project = store.getProject(projectId);
+          if (!project) {
+            sendJson(res, 404, { error: "Open or save a project before adding media." });
+            return;
+          }
+          const kind = mediaKind(url.searchParams.get("kind"), req.headers["content-type"]);
+          if (method === "POST") {
+            const asset = await registerMedia(req, assetsDir, kind);
+            // Re-read after an upload so a concurrent edit or another track isn't overwritten.
+            const current = store.getProject(projectId);
+            if (!current) { sendJson(res, 404, { error: "This project has been deleted." }); return; }
+            const updated = store.saveProject(bindMedia(current, kind, asset));
+            sendJson(res, 201, { assetId: asset.assetId, asset, project: updated });
+          } else {
+            const asset = boundAsset(project, assetsDir, kind);
+            const requested = url.searchParams.get("assetId");
+            if (!asset || (requested && requested !== asset.assetId)) {
+              sendJson(res, 404, { error: `Missing ${kind}. Relink the file in Studio.` });
+              return;
+            }
+            if (!await streamAsset(req, res, asset)) {
+              sendJson(res, 404, { error: `Missing or changed ${kind}. Relink the original file in Studio.` });
+            }
+          }
           return;
         }
 
@@ -427,29 +457,11 @@ export async function createStudioServer(
             silenceRegions = analysis.silenceRegions;
           }
 
-          const { segments, report } = enabled
-            ? applySilenceRegionsToSegments(project.source.durationMs, silenceRegions, 0)
-            : {
-                segments: restoreUneditedSegments(project.source.durationMs),
-                report: {
-                  sourceDurationMs: project.source.durationMs,
-                  editedDurationMs: project.source.durationMs,
-                  savedMs: 0,
-                  savedPct: 0,
-                },
-              };
-
-          const updated: ScreenForgeProject = {
+          const { project: updated, report } = toggleProjectSilenceCut({
             ...project,
-            updatedAt: new Date().toISOString(),
-            videoSegments: segments,
-            audio: {
-              ...project.audio,
-              waveformPeaks,
-              silenceRegions,
-              silenceCutEnabled: enabled,
-            },
-          };
+            audio: { ...project.audio, waveformPeaks, silenceRegions },
+          }, enabled);
+          const segments = updated.videoSegments;
           const saved = store.saveProject(updated);
           sendJson(res, 200, {
             project: saved,
@@ -477,12 +489,23 @@ export async function createStudioServer(
           ) as RenderPreset;
           const fps = typeof body.fps === "number" ? body.fps : preset === "gif" ? 15 : 60;
           const dryRun = Boolean(body.dryRun);
-          const inputVideoPath =
-            typeof body.inputVideoPath === "string" ? body.inputVideoPath : project.source.videoPath;
-          const useSyntheticInput =
-            typeof body.useSyntheticInput === "boolean"
-              ? body.useSyntheticInput
-              : !inputVideoPath || !existsSync(inputVideoPath);
+          const source = project.source;
+          const bound = boundAsset(project, assetsDir, "video");
+          const inputVideoPath = typeof body.inputVideoPath === "string" ? body.inputVideoPath
+            : source.assetId ? bound?.path : source.videoPath;
+          const useSyntheticInput = typeof body.useSyntheticInput === "boolean" ? body.useSyntheticInput
+            : !inputVideoPath && !source.assetId && !source.videoPath && source.syntheticDemo === true;
+          const missing = (await missingBindings(project, assetsDir, !dryRun)).filter((kind) =>
+            kind === "video" ? !useSyntheticInput && Boolean(source.assetId || !inputVideoPath || !existsSync(inputVideoPath))
+              : kind === "webcam" ? project.webcam.enabled : preset !== "gif");
+          if (!dryRun && (!useSyntheticInput && (!inputVideoPath || !existsSync(inputVideoPath)) || missing.length)) {
+            sendJson(res, 422, { error: `Missing or changed ${missing.join(", ") || "video"}. Relink the file in Studio before exporting.` });
+            return;
+          }
+          const camera = boundAsset(project, assetsDir, "webcam");
+          const audio = boundAsset(project, assetsDir, "audio");
+          if (camera) source.webcamPath = camera.path;
+          if (audio) project.audio.sourcePath = audio.path;
 
           const jobId = `render-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
           const ext = preset === "gif" ? "gif" : preset === "webm" ? "webm" : "mp4";
@@ -498,6 +521,7 @@ export async function createStudioServer(
             inputVideoPath,
             outputPath,
             useSyntheticInput,
+            hasAudio: Boolean(audio || bound?.probe.hasAudio),
           });
 
           const now = new Date().toISOString();
