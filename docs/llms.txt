@@ -1,10 +1,10 @@
-# ScreenForge (v0.3.0)
+# ScreenForge (v0.4.0)
 
 > Local screen recording, timeline editing and frame-by-frame export for product walkthroughs.
 
 - Browser studio https://xixihhhh.github.io/screenforge/
 - Source https://github.com/xixihhhh/screenforge
-- Release https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz
+- Release https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz
 - MIT license
 
 ## Capture and media
@@ -24,7 +24,7 @@ Local Studio stores projects in .screenforge/projects.sqlite and original media 
 
 ## Commands
 
-    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge --version
-    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge studio --port 4190
+    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz screenforge --version
+    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz screenforge studio --port 4190
     screenforge render edit.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30
     screenforge mcp

@@ -9,7 +9,37 @@ import {
 import { FIXED_PHYSICS_HZ, iterateCameraFrames } from "../engine/spring-camera.js";
 import { getTimelineDurationMs } from "../engine/timeline.js";
 
+export type EncoderPreference = "auto" | "software" | "hardware";
+export type AudioMastering = "off" | "podcast-16lufs" | "clean-voice";
+export type H264Encoder = "libx264" | "h264_videotoolbox" | "h264_nvenc" | "h264_vaapi";
+export type VideoEncoder = H264Encoder | "libvpx-vp9" | "gif";
+
+export function renderSettings(encoder: unknown = "auto", audioMastering: unknown = "off") {
+  if (encoder !== "auto" && encoder !== "software" && encoder !== "hardware") {
+    throw new Error("Choose auto, software or hardware for the encoder.");
+  }
+  if (audioMastering !== "off" && audioMastering !== "podcast-16lufs" && audioMastering !== "clean-voice") {
+    throw new Error("Choose off, podcast-16lufs or clean-voice for audio mastering.");
+  }
+  return { encoder: encoder as EncoderPreference, audioMastering: audioMastering as AudioMastering };
+}
+
+/** The probe and the actual job use identical upload and encoder settings. */
+export function h264Settings(codec: H264Encoder, fourK: boolean) {
+  const vaapi = codec === "h264_vaapi";
+  return {
+    device: vaapi ? ["-vaapi_device", "/dev/dri/renderD128"] : [],
+    filter: vaapi ? "format=nv12,hwupload" : "format=yuv420p",
+    options: codec === "libx264"
+      ? ["-c:v", codec, "-preset", fourK ? "medium" : "fast", "-crf", fourK ? "16" : "18", "-pix_fmt", "yuv420p"]
+      : ["-c:v", codec, ...(codec === "h264_videotoolbox" ? ["-allow_sw", "0"] : []),
+        "-b:v", fourK ? "48M" : "14M"],
+  };
+}
+
 export interface FfmpegPlanOptions {
+  encoder?: EncoderPreference;
+  audioMastering?: AudioMastering;
   preset?: RenderPreset;
   fps?: number;
   inputVideoPath?: string;
@@ -31,6 +61,9 @@ export interface FfmpegPassSpec {
 }
 
 export interface CompiledFfmpegPlan {
+  encoder: EncoderPreference;
+  videoEncoder: VideoEncoder;
+  audioMastering: AudioMastering;
   preset: RenderPreset;
   fps: number;
   width: number;
@@ -92,13 +125,15 @@ function buildAtempoChain(speed: number): string {
 
 export function formatCliRenderCommand(
   projectPath: string,
-  options: { outputPath?: string; preset?: RenderPreset; fps?: number; inputVideoPath?: string; useSyntheticInput?: boolean } = {},
+  options: FfmpegPlanOptions = {},
 ): string {
   const preset = options.preset ?? "1080p";
   const fps = options.fps ?? (preset === "gif" ? 15 : 60);
   const ext = preset === "gif" ? "gif" : preset === "webm" ? "webm" : "mp4";
   const out = options.outputPath ?? `screenforge-export-${preset}.${ext}`;
   const parts = ["screenforge", "render", projectPath, "-o", out, "--res", preset, "--fps", String(fps)];
+  if (options.encoder && preset !== "gif" && preset !== "webm") parts.push("--encoder", options.encoder);
+  if (options.audioMastering && options.audioMastering !== "off" && preset !== "gif") parts.push("--audio-mastering", options.audioMastering);
   if (options.useSyntheticInput) parts.push("--synthetic");
   else if (options.inputVideoPath) {
     parts.push("--input", options.inputVideoPath);
@@ -112,7 +147,9 @@ export function formatCliRenderCommand(
 export function buildFfmpegRenderPlan(
   project: ScreenForgeProject,
   options: FfmpegPlanOptions = {},
+  h264: H264Encoder = "libx264",
 ): CompiledFfmpegPlan {
+  const { encoder, audioMastering } = renderSettings(options.encoder, options.audioMastering);
   const preset: RenderPreset = options.preset ?? "1080p";
   const fps = clamp(
     Math.round(options.fps ?? (preset === "gif" ? 15 : project.source.fps || 60)),
@@ -173,6 +210,21 @@ export function buildFfmpegRenderPlan(
       audioOutLabel = "[aout]";
     } else {
       audioOutLabel = labels[0] ?? null;
+    }
+    if (audioOutLabel && audioMastering !== "off") {
+      // Master the assembled programme once. Flush afftdn's 25 ms FFT delay
+      // with silence, then remove exactly those leading samples at 48 kHz.
+      const mastering = [
+        "aresample=48000", "highpass=f=75",
+        ...(audioMastering === "clean-voice" ? [
+          "apad=pad_len=1200", "afftdn=nr=6:nf=-45", "atrim=start_sample=1200", "asetpts=PTS-STARTPTS",
+          "agate=threshold=0.008:ratio=1.6:range=0.25:attack=5:release=160",
+        ] : []),
+        "loudnorm=I=-16:TP=-1.5:LRA=11", "aresample=48000",
+        `atrim=duration=${fmtNum(durationMs / 1000, 6)}`,
+      ];
+      filterChains.push(`${audioOutLabel}${mastering.join(",")}[master]`);
+      audioOutLabel = "[master]";
     }
   }
 
@@ -246,25 +298,18 @@ export function buildFfmpegRenderPlan(
     passes.push({ name: "webm-encode", filterComplex, args });
   } else {
     // 1080p or 4k MP4 mastering
-    const filterComplex = [...filterChains, `[vstage]format=yuv420p[vout]`].join(";");
-    const crf = preset === "4k" ? "16" : "18";
-    const speedPreset = preset === "4k" ? "medium" : "fast";
+    const settings = h264Settings(h264, preset === "4k");
+    const filterComplex = [...filterChains, `[vstage]${settings.filter}[vout]`].join(";");
     const args = [
       "-y",
+      ...settings.device,
       ...inputArgs,
       "-filter_complex",
       filterComplex,
       "-map",
       "[vout]",
       ...(audioOutLabel ? ["-map", audioOutLabel, "-c:a", "aac", "-b:a", "192k"] : ["-an"]),
-      "-c:v",
-      "libx264",
-      "-preset",
-      speedPreset,
-      "-crf",
-      crf,
-      "-pix_fmt",
-      "yuv420p",
+      ...settings.options,
       "-movflags",
       "+faststart",
       outputPath,
@@ -275,6 +320,9 @@ export function buildFfmpegRenderPlan(
   return {
     preset,
     fps,
+    encoder,
+    videoEncoder: preset === "webm" ? "libvpx-vp9" : preset === "gif" ? "gif" : h264,
+    audioMastering: audioOutLabel ? audioMastering : "off",
     width: dims.width,
     height: dims.height,
     innerWidth,
@@ -295,6 +343,8 @@ export function buildFfmpegRenderPlan(
       fps,
       inputVideoPath: useSynthetic ? undefined : options.inputVideoPath,
       useSyntheticInput: useSynthetic,
+      encoder,
+      audioMastering,
     }),
   };
 }

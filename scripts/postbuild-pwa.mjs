@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -10,11 +11,17 @@ const assetsDir = join(docsDir, "assets");
 const apiDir = join(docsDir, "api");
 
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
-const version = pkg.version || "0.3.0";
+const version = pkg.version || "0.4.0";
 const homepage = "https://xixihhhh.github.io/screenforge/";
 
 mkdirSync(assetsDir, { recursive: true });
 mkdirSync(apiDir, { recursive: true });
+
+// Keep the embeddable, dependency-free ES module ready to self-host.
+const recorder = ts.transpileModule(readFileSync(join(rootDir, "src/telemetry/page-recorder.ts"), "utf8"), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+}).outputText;
+writeFileSync(join(docsDir, "page-recorder.js"), recorder);
 
 // 1. Parse built docs/index.html to discover 100% of built Vite entry assets
 const indexPath = join(docsDir, "index.html");
@@ -133,6 +140,7 @@ const precacheSet = new Set([
   "./manifest.webmanifest",
   "./favicon.svg",
   "./api/health",
+  "./page-recorder.js",
   ...assetMatches,
 ]);
 
@@ -143,6 +151,7 @@ const precacheList = [...precacheSet].sort();
 const hash = createHash("sha256")
   .update(version)
   .update(indexHtml)
+  .update(recorder)
   .update(precacheList.join("|"))
   .digest("hex")
   .slice(0, 8);

@@ -96,6 +96,10 @@ export type {
   CameraTrackEvaluator,
 } from "./engine/spring-camera.js";
 
+export { startPageRecorder } from "./telemetry/page-recorder.js";
+export type { PageTelemetry, PageRecording } from "./telemetry/page-recorder.js";
+export { parsePageTelemetry, importPageTelemetry, telemetryEdits } from "./telemetry/import.js";
+
 export { isShortcutKey, safeCursorEvents } from "./engine/cursor-privacy.js";
 
 export {
@@ -156,6 +160,10 @@ export type {
 
 export { buildFfmpegRenderPlan, formatCliRenderCommand } from "./render/ffmpeg-plan.js";
 export type {
+  AudioMastering,
+  EncoderPreference,
+  VideoEncoder,
+  H264Encoder,
   FfmpegPlanOptions,
   FfmpegPassSpec,
   CompiledFfmpegPlan,

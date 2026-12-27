@@ -7,7 +7,7 @@
 用浏览器录制产品操作，编辑运镜、画中画、按键与字幕，在本机导出视频。
 
 [![在线离线工作台](https://img.shields.io/badge/离线浏览器工作台-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/?lang=zh)
-[![Release v0.3.0](https://img.shields.io/badge/release-v0.3.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.3.0)
+[![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.4.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 
 [立即打开离线工作台](https://xixihhhh.github.io/screenforge/?lang=zh) · [English](README.md) · [Agent Skill](skills/screenforge/SKILL.md) · [更新日志](CHANGELOG.md)
@@ -20,7 +20,7 @@
 
 ---
 
-## ScreenForge v0.3.0
+## ScreenForge v0.4.0
 
 打开[浏览器剪辑台](https://xixihhhh.github.io/screenforge/?lang=zh)，按空格键预览内置的 16 秒合成演示。使用自己的素材时，进入「录制 / 导入」，按需添加光标轨迹、摄像头录像或替换音频，再选择 MP4 或 WebM 录屏。
 
@@ -32,18 +32,58 @@
 
 弹簧相机以 120 Hz 固定步长计算，按成片每一帧取样。预览和本地成片共用窗口边框、圆角、阴影、速度相关模糊、光标、点击涟漪、画中画、按键和字幕的绘制代码。不同系统的字体和抗锯齿可能有差异。浏览器需要 WebCodecs 以及对应的解码能力。浏览器预览变速可能改变音高，保音高变速和大文件建议使用本地 FFmpeg。
 
-录屏使用浏览器提供的授权界面，系统声音取决于浏览器及所选捕获对象。光标和按键事件只来自 Studio 页面。其他应用内的操作需要导入 `.cursor-track.json`，当前版本未提供原生桌面伴侣或系统级输入钩子。
+录屏使用浏览器提供的授权界面，系统声音取决于浏览器及所选捕获对象。Studio 自带录制只采集当前页面的光标和快捷键。自有演示页可使用下方授权脚本，其他应用内的操作需要导入 `.cursor-track.json`，当前版本未提供原生桌面伴侣或系统级输入钩子。
+
+### 边框、硬件编码与人声母带
+
+在「舞台」里选择浏览器、macOS 或 9:16 手机边框，在顶栏切换成片画幅。手机边框会保留完整原画面，建议使用竖屏素材填满屏幕。
+
+导出 MP4 时，`--encoder auto` 为默认值。`auto` 和 `hardware` 均按实际分辨率与帧率试编码，依次检测 VideoToolbox、NVENC、VAAPI。VAAPI 使用 `/dev/dri/renderD128`。探测或编码失败时自动回退到 libx264。`software` 可跳过硬件探测。CLI 的 JSON 回执、MCP 返回值和本地任务记录会列出实际 `encoder` 及回退原因 `encoderFallback`。预演只生成软件编码方案。
+
+本地 FFmpeg 的 `--audio-mastering` 默认为 `off`。`podcast-16lufs` 和 `clean-voice` 都会在剪辑完成后使用 75 Hz 高通，目标响度 −16 LUFS、真峰值上限 −1.5 dBTP、响度范围 11 LU。后者另有轻量降噪和门限处理。严格交付时请测量最终文件。无音轨、GIF 和浏览器预览不会应用母带。
+
+### 用自有演示页的点击生成运镜
+
+将 [page-recorder.js](docs/page-recorder.js) 放在有权录制的 HTTP(S) 演示页同目录。此模块零依赖，仅在顶层页面由用户点击并明确授权后启动。用 `data-sforge-ignore` 标记录制控件或私密区域。仅在内存中保留相对视口的点击坐标、滚轮和有限的 Ctrl 或 Command 快捷键。跳过可编辑区域、输入法、普通键入和 AltGr。不会读取其他标签页或子页面。离开页面或到达 50,000 条事件时自动停止，请在跳转前下载。
+
+```html
+<button id="begin" data-sforge-ignore>Start</button>
+<button id="finish" data-sforge-ignore disabled>Stop &amp; save</button>
+<script type="module">
+  import { startPageRecorder } from "./page-recorder.js";
+  const begin = document.getElementById("begin");
+  const finish = document.getElementById("finish");
+  let session;
+  begin.onclick = () => {
+    session = startPageRecorder();
+    begin.disabled = Boolean(session);
+    finish.disabled = !session;
+  };
+  finish.onclick = () => {
+    session?.download();
+    finish.disabled = true;
+    begin.disabled = false;
+  };
+</script>
+```
+
+请只录制页面视口。在「录制 / 导入」的本地媒体页先选下载的 `.sforge-telemetry.json`，再选录屏，也可以替换当前工程的光标、变焦和快捷键。替换可撤销。如果录屏先启动，填入相差的正毫秒数。请确保录屏与记录视口一致且未经裁剪。每个独立点击时间对应一个变焦目标，弹簧镜头会在画面范围内平滑跟随。
+
+```bash
+screenforge import-telemetry edit.sforge.json demo.sforge-telemetry.json -o focused.sforge.json --offset-ms 0
+screenforge render focused.sforge.json --input capture.mp4 -o demo.mp4 --res 4k --encoder auto --audio-mastering clean-voice --json
+```
 
 ### 缩放前遮挡源画面
 
-在「舞台」的「源画面遮挡」里点「框选区域」，在预览画面拖出矩形。遮挡跟随原画面缩放和移动，默认覆盖整段录制。展开遮挡项可微调像素边界和原片起止时间。遇到高饱和或压缩画面，建议先向外多留 8 像素，再逐帧检查开头、结尾和运镜最快的部分。
+在「舞台」的「源画面遮挡」里点「框选区域」，在预览画面拖出矩形。遮挡跟随原画面缩放和移动，默认覆盖整段录制。拖动琥珀色手柄调整起止时间，拖动中间区域移动整段。「移动」可在画面中重新定位选框，「预演」跳到剪辑后第一段可见区间的中点。展开遮挡项可微调像素边界、原片时间和外扩留边。遇到高饱和或压缩画面，建议先向外多留 8 像素，再逐帧检查开头、结尾和运镜最快的部分。
 
 工程顶层使用 `redactionMasks` 数组，坐标以未裁切原片的左上角为原点，按源宽和源高归一化。以下示例遮挡画面中部，生效时间为原片的 500 至 1500 毫秒。
 
 ```json
 {
   "redactionMasks": [
-    { "id": "account", "x": 0.375, "y": 0.4, "width": 0.25, "height": 0.2, "startMs": 500, "endMs": 1500 }
+    { "id": "account", "x": 0.375, "y": 0.4, "width": 0.25, "height": 0.2, "startMs": 500, "endMs": 1500, "paddingPx": 8 }
   ]
 }
 ```
@@ -81,8 +121,8 @@ screenforge studio --port 4190
 ### 固定版本 Release 包直跑（Node.js >= 20，免全局安装）
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -128,7 +168,7 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.3.0/screenforge-0.3.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz",
         "screenforge",
         "mcp"
       ]

@@ -15,10 +15,12 @@ import {
   normalizeProject,
 } from "../types/project.js";
 import { generateAutoZoom, parseCursorTrack } from "../engine/auto-zoom.js";
+import { importPageTelemetry, telemetryEdits } from "../telemetry/import.js";
 import { createDemoProject } from "../engine/demo-project.js";
 import { detectSilenceFromWav } from "../engine/silence-cut.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
+import { renderSettings } from "../render/ffmpeg-plan.js";
 import { renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
 import { startMcpStdioServer } from "../mcp/server.js";
 import { startStudioServer } from "../server/index.js";
@@ -39,7 +41,8 @@ Spring-Physics Auto-Zoom NLE Timeline, Silence Cut, FCPXML v1.10 & 4K FFmpeg Ren
 
 Usage:
   screenforge studio [--port 4190] [--host 127.0.0.1] [--db .screenforge/projects.sqlite] [--static docs]
-  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--synthetic] [--dry-run]
+  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--encoder auto|software|hardware] [--audio-mastering off|podcast-16lufs|clean-voice] [--synthetic] [--dry-run] [--json]
+  screenforge import-telemetry <project.sforge.json> <demo.sforge-telemetry.json> -o <edited.sforge.json> [--offset-ms 0]
   screenforge auto-zoom <cursor.json> [-o <out.json>] [--min-scale 1.55] [--max-scale 2.35] [--preset smooth]
   screenforge silence-cut <audio.wav> [-o <out.json>] [--threshold -34] [--min-silence 450] [--padding 120]
   screenforge export-fcpxml <project.sforge.json> [-o <out.fcpxml>] [--fps 60]
@@ -151,6 +154,16 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
         return 0;
       }
 
+      case "import-telemetry": {
+        const project = positional[1], track = positional[2], out = getStringFlag(flags, "o", "output");
+        if (!project || !track || !out) throw new Error("Provide a project, telemetry file and -o edited.sforge.json.");
+        const offset = flags["offset-ms"] === undefined ? 0 : Number(getStringFlag(flags, "offset-ms"));
+        const edited = importPageTelemetry(loadProjectFile(project), readFileSync(resolve(track), "utf8"), offset);
+        writeFileEnsureDir(out, `${JSON.stringify(edited, null, 2)}\n`);
+        io.stdout(`Imported ${edited.cursorTrack.events.length} events and ${edited.zoomClips.length} click zooms.\n`);
+        return 0;
+      }
+
       case "auto-zoom": {
         const cursorPath = positional[1];
         if (!cursorPath) {
@@ -158,9 +171,9 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
           return 1;
         }
         const raw = readFileSync(resolve(cursorPath), "utf8");
-        const track = parseCursorTrack(raw);
+        const incoming = JSON.parse(raw);
         const presetStr = getStringFlag(flags, "preset");
-        const result = generateAutoZoom(track, {
+        const result = incoming?.format === "sforge-telemetry" ? telemetryEdits(incoming) : generateAutoZoom(parseCursorTrack(incoming), {
           minScale: getNumberFlag(flags, "min-scale"),
           maxScale: getNumberFlag(flags, "max-scale"),
           springPreset: presetStr as SpringPreset | undefined,
@@ -259,6 +272,7 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
         const useSyntheticInput = Boolean(flags.synthetic) ? true : undefined;
 
         const result = await renderProjectWithFfmpeg(project, {
+          ...renderSettings(flags.encoder, flags["audio-mastering"]),
           preset,
           fps,
           inputVideoPath,
@@ -267,11 +281,13 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
           useSyntheticInput,
         });
 
-        if (dryRun) {
+        if (flags.json) {
+          io.stdout(`${JSON.stringify(result, null, 2)}\n`);
+        } else if (dryRun) {
           io.stdout(`${JSON.stringify(result.plan, null, 2)}\n`);
         } else {
           io.stdout(
-            `Rendered ${preset} (${result.plan.width}x${result.plan.height} @ ${result.plan.fps}fps) -> ${result.outputPath} (${result.bytesWritten} bytes in ${result.elapsedMs}ms)\n`,
+            `Rendered ${preset} (${result.plan.width}x${result.plan.height} @ ${result.plan.fps}fps, ${result.encoder}${result.encoderFallback ? ` fallback: ${result.encoderFallback}` : ""}, audio: ${result.audioMastering}) -> ${result.outputPath} (${result.bytesWritten} bytes in ${result.elapsedMs}ms)\n`,
           );
         }
         return 0;

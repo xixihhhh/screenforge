@@ -92,7 +92,7 @@ export const MESSAGES = {
     captureHint:
       "Only this page can send clicks and shortcuts. Recorder controls and typed text are excluded. Other tabs and apps record video without input tracking.",
     importVideoLabel: "Import MP4 / WebM Screen Recording",
-    importCursorLabel: "Optional .cursor-track.json Telemetry",
+    importCursorLabel: "Optional .sforge-telemetry.json or .cursor-track.json",
     importProjectLabel: "Load .sforge.json Project",
     reloadDemo: "Reload 16s Interactive SaaS Demo",
     exportDrawerTitle: "Master Export & Render Pipeline",
@@ -222,7 +222,7 @@ export const MESSAGES = {
     captureHint:
       "仅采集本页的点击和快捷键，忽略录制控件和普通输入。录制其他标签页或应用时，只能获取画面，无法跟踪其中的操作。",
     importVideoLabel: "导入本地 MP4 / WebM 录屏文件",
-    importCursorLabel: "可选导入 .cursor-track.json 光标轨迹",
+    importCursorLabel: "可选导入 .sforge-telemetry.json 或 .cursor-track.json",
     importProjectLabel: "打开 .sforge.json 工程文件",
     reloadDemo: "重置 16 秒交互式 SaaS 演示工程",
     exportDrawerTitle: "母带导出与渲染队列",

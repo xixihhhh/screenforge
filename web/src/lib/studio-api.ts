@@ -6,7 +6,7 @@
  * - Provides SQLite project CRUD, live SSE FFmpeg render queue subscription,
  *   and 100% offline browser file download helpers.
  */
-import type { MediaKind, ProjectSummary, RenderPreset, ScreenForgeProject } from "../../../src/browser-engine.js";
+import type { AudioMastering, EncoderPreference, MediaKind, ProjectSummary, RenderPreset, ScreenForgeProject } from "../../../src/browser-engine.js";
 
 export interface StudioHealth {
   ok: boolean;
@@ -30,6 +30,9 @@ export interface StudioRenderJob {
   cliCommand?: string | null;
   frame?: number;
   passName?: string;
+  encoder?: string;
+  encoderFallback?: string;
+  audioMastering?: AudioMastering;
   bytesWritten?: number;
   elapsedMs?: number;
 }
@@ -47,7 +50,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: "screenforge",
-        version: "0.3.0",
+        version: "0.4.0",
         mode: "browser-offline",
         ffmpegAvailable: false,
       };
@@ -57,7 +60,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: data.name ?? "screenforge",
-        version: data.version ?? "0.3.0",
+        version: data.version ?? "0.4.0",
         mode: "local-studio",
         ffmpegAvailable: Boolean(data.ffmpegAvailable),
         ffmpegVersion: data.ffmpegVersion ?? null,
@@ -70,7 +73,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
   return {
     ok: true,
     name: "screenforge",
-    version: "0.3.0",
+    version: "0.4.0",
     mode: "browser-offline",
     ffmpegAvailable: false,
   };
@@ -129,7 +132,7 @@ export async function apiSaveProject(project: ScreenForgeProject): Promise<Scree
 
 export async function apiStartRender(
   projectId: string,
-  options: { preset: RenderPreset; fps: number; useSyntheticInput?: boolean },
+  options: { preset: RenderPreset; fps: number; encoder: EncoderPreference; audioMastering: AudioMastering; useSyntheticInput?: boolean },
 ): Promise<{ job: StudioRenderJob }> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/render`, {
     method: "POST",

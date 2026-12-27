@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startStudioServer } from "../../src/index.js";
+import { startStudioServer, computeStageLayout, renderProjectWithFfmpeg } from "../../src/index.js";
 import { audioStats, ffmpeg, frameHashes, measuredFrames, redBlueClip } from "../media-fixtures.js";
 
 const port = Number(process.env.SCREENFORGE_TEST_PORT ?? 4282);
@@ -83,6 +83,166 @@ async function checkLayout(page: Page) {
 }
 
 describe("Installed Chrome", () => {
+  it("requires consent on an owned page and imports only exact clicks, scroll and authorized shortcuts", async () => {
+    const studio = await startStudioServer({ port, staticDir: resolve("docs"), dbPath: join(workDir, "events/projects.sqlite") });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 920 }, locale: "en-US" });
+    try {
+      await page.route("**/demo-page", route => route.fulfill({ contentType: "text/html", body: `
+        <button id="start" data-sforge-ignore>Start</button>
+        <button id="stop" data-sforge-ignore>Stop</button>
+        <input type=password><div contenteditable>private</div><output></output>
+        <script type="module">
+          import { startPageRecorder } from "./page-recorder.js";
+          const output = document.querySelector("output");
+          let session = startPageRecorder();
+          output.textContent = session ? "unexpected" : "idle";
+          document.querySelector("#start").onclick = () => {
+            session = startPageRecorder();
+            output.textContent = session ? "capturing" : "denied";
+          };
+          document.querySelector("#stop").onclick = () => session.download();
+        </script>` }));
+      await page.goto(studio.baseUrl + "/demo-page");
+      await page.getByText("idle").waitFor();
+      page.once("dialog", dialog => dialog.dismiss());
+      await page.locator("#start").click();
+      await page.getByText("denied").waitFor();
+      await page.mouse.click(100, 200);
+      page.once("dialog", dialog => dialog.accept());
+      await page.locator("#start").click();
+      await page.getByText("capturing").waitFor();
+      await page.locator("input").click();
+      await page.keyboard.type("private-42!");
+      await page.keyboard.press("Control+x");
+      await page.locator("[contenteditable]").click();
+      await page.keyboard.press("Control+y");
+      await page.mouse.click(360, 460);
+      await page.keyboard.type("password");
+      await page.keyboard.press("Shift+J");
+      await page.keyboard.press("Control+b");
+      await page.mouse.wheel(0, 123);
+      await page.waitForTimeout(90);
+      await page.mouse.click(1080, 230);
+      await page.waitForTimeout(80);
+      const pending = page.waitForEvent("download");
+      await page.locator("#stop").click();
+      const downloaded = await pending;
+      expect(downloaded.suggestedFilename()).toMatch(/\.sforge-telemetry\.json$/);
+      const file = join(workDir, downloaded.suggestedFilename());
+      await downloaded.saveAs(file);
+      const content = readFileSync(file, "utf8");
+      expect(content).not.toMatch(/password|private|https?:|demo-page|target|label/i);
+      const events = JSON.parse(content).events;
+      expect(events).toEqual([
+        { kind: "click", x: 0.25, y: 0.5, button: "left", tMs: expect.any(Number) },
+        { kind: "keydown", key: "b", modifiers: ["Ctrl"], tMs: expect.any(Number) },
+        { kind: "scroll", deltaX: 0, deltaY: 123, x: 0.25, y: 0.5, tMs: expect.any(Number) },
+        { kind: "click", x: 0.75, y: 0.25, button: "left", tMs: expect.any(Number) },
+      ]);
+      await page.goto(studio.baseUrl);
+      await page.locator(".project-select").waitFor();
+      await importRecording(page);
+      const id = await page.locator(".project-select").inputValue();
+      await page.getByTestId("open-capture-btn").click();
+      await page.getByText("Import Local Media").click();
+      await page.locator("#sf-cursor-import").setInputFiles(file);
+      const saved = page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/api/projects/"));
+      await page.getByTestId("apply-telemetry").click();
+      await saved;
+      const edited = studio.store.getProject(id)!;
+      expect(edited.cursorTrack.events).toEqual(events);
+      expect(edited.zoomClips.map(z => [z.focusX, z.focusY])).toEqual([[0.25, 0.5], [0.75, 0.25]]);
+      expect(edited.keystrokes.map(k => k.keys)).toEqual([["⌃", "B"]]);
+      expect(edited.source.assets?.video).toBeDefined();
+    } finally {
+      await page.close();
+      await studio.close();
+    }
+  });
+
+  it("edits source intervals, moves and previews a mask, and matches 4K frame positions", async () => {
+    const studio = await startStudioServer({ port, staticDir: resolve("docs"), dbPath: join(workDir, "edit/projects.sqlite") });
+    let tab: Page | undefined;
+    try {
+      const { page, errors } = await open(studio.baseUrl);
+      tab = page;
+      await page.locator(".project-select").waitFor();
+      await importRecording(page);
+      const id = await page.locator(".project-select").inputValue();
+      await page.getByTestId("draw-mask").click();
+      const box = (await page.getByTestId("mask-selection").boundingBox())!;
+      const drag = async (x: number, y: number, dx: number, dy: number) => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y + dy, { steps: 5 });
+        await page.mouse.up();
+      };
+      await drag(box.x + 0.24 * box.width, box.y + 0.24 * box.height, box.width * 0.28, box.height * 0.28);
+      await page.locator(".mask-row summary").click();
+      const margin = page.getByLabel("Margin px");
+      await margin.fill("8");
+      await margin.press("Enter");
+      const lane = page.getByTestId("mask-lane");
+      await lane.scrollIntoViewIfNeeded();
+      const laneWidth = (await lane.boundingBox())!.width;
+      for (const [grip, delta] of [["start", 0.2], ["end", -0.4], ["move", 0.1]] as const) {
+        const gripBox = (await lane.locator(`[data-grip="${grip}"]`).boundingBox())!;
+        await drag(gripBox.x + gripBox.width / 2, gripBox.y + 10, delta * laneWidth, 0);
+      }
+      await page.getByTestId("mask-preview").click();
+      await page.waitForFunction(() => Math.abs(document.querySelector("video")!.currentTime - 2) < 0.1);
+      await page.getByTestId("mask-move").click();
+      const moving = (await page.getByTestId("moving-mask").boundingBox())!;
+      const saved = page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/api/projects/"));
+      await drag(moving.x + moving.width / 2, moving.y + moving.height / 2, box.width * 0.1, box.height * 0.1);
+      await saved;
+      const mask = studio.store.getProject(id)!.redactionMasks![0]!;
+      expect(mask.x).toBeCloseTo(0.34, 2);
+      expect(mask.y).toBeCloseTo(0.34, 2);
+      expect(mask.paddingPx).toBe(8);
+      expect(Math.abs(mask.startMs! - 1200)).toBeLessThan(40);
+      expect(Math.abs(mask.endMs! - 2800)).toBeLessThan(40);
+      await page.reload();
+      await page.locator(".mask-row").waitFor();
+      await page.getByTestId("mask-preview").click();
+      for (const [frame, ratio] of [["browser", "16:9"], ["phone", "9:16"], ["macos", "1:1"]] as const) {
+        await page.getByTestId(`frame-${frame}`).click();
+        await page.getByRole("button", { name: ratio, exact: true }).click();
+        // The separate cursor overlay sits at the center. Sample inside the mask but away from the pointer.
+        await page.waitForFunction(() => {
+          const c = document.querySelector("canvas.stage-canvas") as HTMLCanvasElement;
+          const px = c.getContext("2d")!.getImageData(c.width * 0.47, c.height / 2, 1, 1).data;
+          return px[0] === 0 && px[1] === 0 && px[2] === 0 && px[3] === 255;
+        });
+        const sample = await page.locator("canvas.stage-canvas").evaluate((el: HTMLCanvasElement) => {
+          const row = el.getContext("2d")!.getImageData(0, el.height / 2, el.width, 1).data;
+          return { width: el.width, height: el.height, redOrBlue: Array.from({ length: el.width }, (_, i) =>
+            Math.abs(row[i * 4]! - row[i * 4 + 2]!) > 180) };
+        });
+        const project = studio.store.getProject(id)!;
+        project.stage.aspectRatio = ratio;
+        project.stage.windowFrame = frame;
+        project.videoSegments = [{ id: "test", startMs: 0, endMs: 250, speed: 1, muted: false, sourceInMs: 2100 }];
+        const out = join(workDir, frame + ".mp4");
+        const res = await renderProjectWithFfmpeg(project, { outputPath: out, preset: "4k", fps: 8, encoder: "software" });
+        const layout = computeStageLayout(project, res.plan.width, res.plan.height);
+        const decoded = ffmpeg("-i", out, "-vf", "format=rgb24,crop=iw:1:0:ih/2", "-frames:v", "1", "-f", "rawvideo", "pipe:1");
+        const scale = res.plan.width / sample.width;
+        expect(decoded.length).toBe(res.plan.width * 3);
+        const previewStart = sample.redOrBlue.indexOf(true);
+        const encodedStart = Math.floor(decoded.findIndex((v, i) => i % 3 === 2 && v - decoded[i - 2]! > 180) / 3);
+        expect(Math.abs(previewStart * scale - layout.contentX)).toBeLessThan(5);
+        expect(Math.abs(encodedStart - layout.contentX)).toBeLessThan(5);
+        expect(decoded[3 * Math.floor(res.plan.width * 0.47) + 2]).toBeLessThan(10);
+        console.log({ frame, ratio, previewStart, encodedStart, expected: layout.contentX });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await tab?.close();
+      await studio.close();
+    }
+  });
+
   it("records only shortcuts outside the recorder and editable fields", async () => {
     const studio = await startStudioServer({
       port, staticDir: resolve("docs"), dbPath: join(workDir, "private/projects.sqlite"),
@@ -237,8 +397,12 @@ describe("Installed Chrome", () => {
       expect(await page.locator(".project-select").inputValue()).toBe(id);
       await verifyWebM(page, "workspace");
       await page.getByRole("button", { name: "1080p MP4" }).click();
+      await page.getByLabel("H.264 encoder").selectOption("software");
+      await page.getByLabel("Voice mastering").selectOption("clean-voice");
       await page.getByTestId("ffmpeg-render-btn").click();
       await page.getByText("COMPLETED", { exact: true }).waitFor({ timeout: 60000 });
+      expect(await page.getByTestId("render-receipt").innerText()).toContain("libx264");
+      expect(studio.store.listRenderJobs(id)[0]).toMatchObject({ encoder: "libx264", audioMastering: "clean-voice" });
       const file = studio.store.listRenderJobs(id)[0]!.outputPath!;
       expect(measuredFrames(file).findIndex((rgb) => rgb[2]! > 200)).toBe(120);
       expect(audioStats(file).rms).toBeGreaterThan(-35);

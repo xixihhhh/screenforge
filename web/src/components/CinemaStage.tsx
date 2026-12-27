@@ -27,6 +27,7 @@ interface CinemaStageProps {
   wallpaperImg: HTMLImageElement | null;
   selectedZoomId: string | null;
   selectingMask: boolean;
+  movingMaskId: string | null;
   onAddMask: (mask: RedactionMask) => void;
   onTogglePlay: () => void;
   onSeek: (ms: number) => void;
@@ -53,7 +54,7 @@ export function CinemaStage({
   webcamEl,
   wallpaperImg,
   selectedZoomId,
-  selectingMask,
+  selectingMask, movingMaskId,
   onAddMask,
   onTogglePlay,
   onSeek,
@@ -166,7 +167,7 @@ export function CinemaStage({
             title={selectedZoomId ? t.focusTip : undefined}
           />
 
-          {selectingMask && <MaskSelection frame={frame} width={previewDim.width} height={previewDim.height}
+          {selectingMask && <MaskSelection moving={project.redactionMasks?.find(mask => mask.id === movingMaskId)} frame={frame} width={previewDim.width} height={previewDim.height}
             layout={computeStageLayout(project, previewDim.width, previewDim.height)} onAdd={onAddMask} />}
           <div className="stage-hud-overlay">
             <div className="telemetry-chip">

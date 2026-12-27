@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   type CursorEvent,
   type CursorTrack,
+  type PageTelemetry,
+  parsePageTelemetry,
+  importPageTelemetry,
   type ModifierKey,
   type MediaKind,
   defaultWebcamTrack,
@@ -24,6 +27,7 @@ export interface ImportedCapturePayload {
 interface CaptureModalProps {
   locale: Locale;
   onClose: () => void;
+  onApplyTelemetry: (track: PageTelemetry, offsetMs: number) => void;
   onLoaded: (payload: ImportedCapturePayload) => Promise<void>;
 }
 
@@ -32,7 +36,7 @@ async function readVideoInfo(blob: Blob) {
   return media.readVideoInfo(blob);
 }
 
-export async function videoImport(file: File, pendingTrack?: CursorTrack | null): Promise<ImportedCapturePayload> {
+export async function videoImport(file: File, pendingTrack?: CursorTrack | PageTelemetry | null, offsetMs = 0): Promise<ImportedCapturePayload> {
   const source = await readVideoInfo(file);
   const track = pendingTrack ? { ...pendingTrack, durationMs: source.durationMs, events: safeCursorEvents(pendingTrack.events, source.durationMs) } : {
     version: "1.0" as const,
@@ -48,7 +52,8 @@ export async function videoImport(file: File, pendingTrack?: CursorTrack | null)
     webcam: { ...defaultWebcamTrack(), enabled: false },
     cursorTrack: track,
   });
-  return { project, files: { video: file } };
+  const edited = pendingTrack && "format" in pendingTrack ? importPageTelemetry(project, pendingTrack, offsetMs) : project;
+  return { project: edited, files: { video: file } };
 }
 
 function collectModifiers(e: KeyboardEvent): ModifierKey[] {
@@ -60,7 +65,7 @@ function collectModifiers(e: KeyboardEvent): ModifierKey[] {
   return mods;
 }
 
-export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
+export function CaptureModal({ locale, onClose, onLoaded, onApplyTelemetry }: CaptureModalProps) {
   const t = MESSAGES[locale];
   const [tab, setTab] = useState<"record" | "import">("record");
   const [includeWebcam, setIncludeWebcam] = useState(true);
@@ -72,7 +77,8 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
   const [recording, setRecording] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [pendingCursorTrack, setPendingCursorTrack] = useState<CursorTrack | null>(null);
+  const [pendingCursorTrack, setPendingCursorTrack] = useState<CursorTrack | PageTelemetry | null>(null);
+  const [offsetMs, setOffsetMs] = useState(0);
 
   const screenRecorderRef = useRef<MediaRecorder | null>(null);
   const webcamRecorderRef = useRef<MediaRecorder | null>(null);
@@ -361,7 +367,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
   };
 
   const handleImportVideo = (file: File) => load(async () => {
-    const payload = await videoImport(file, pendingCursorTrack);
+    const payload = await videoImport(file, pendingCursorTrack, offsetMs);
     if (optionalAudio.current) payload.files!.audio = optionalAudio.current;
     if (optionalWebcam.current) {
       payload.files!.webcam = optionalWebcam.current;
@@ -372,19 +378,31 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
 
   const handleImportCursor = async (file: File) => {
     try {
-      const text = await file.text();
-      const parsed = parseCursorTrack(text);
+      setBusy(true);
+      setPendingCursorTrack(null);
+      if (file.size > 16 * 1024 * 1024) throw new Error();
+      const raw = JSON.parse(await file.text());
+      const parsed = file.name.endsWith(".sforge-telemetry.json") || raw?.format === "sforge-telemetry"
+        ? parsePageTelemetry(raw) : parseCursorTrack(raw);
+      if (!parsed.events.length) throw new Error();
       setPendingCursorTrack(parsed);
       setErrorMsg(null);
-    } catch (err) {
-      setErrorMsg(`Invalid .cursor-track.json: ${(err as Error).message}`);
+    } catch {
+      setErrorMsg(locale === "zh" ? "没有找到可用的操作记录，请检查文件。" : "No usable events found. Check the recording file.");
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleImportProject = async (file: File) => {
     try {
       const text = await file.text();
-      const parsed = normalizeProject(JSON.parse(text) as Partial<ScreenForgeProject>);
+      const raw = JSON.parse(text);
+      if (raw?.format === "sforge-telemetry" || file.name.endsWith(".sforge-telemetry.json")) {
+        await handleImportCursor(file);
+        return;
+      }
+      const parsed = normalizeProject(raw as Partial<ScreenForgeProject>);
       await load(async () => ({ project: parsed }));
     } catch (err) {
       setErrorMsg(`Invalid .sforge.json: ${(err as Error).message}`);
@@ -487,7 +505,7 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                   {t.importCursorLabel}
                   {pendingCursorTrack && (
                     <span style={{ color: "var(--emerald)" }}>
-                      ✓ {pendingCursorTrack.events.length} events
+                      ✓ {pendingCursorTrack.events.length} {locale === "zh" ? "条" : "events"}
                     </span>
                   )}
                 </label>
@@ -501,6 +519,23 @@ export function CaptureModal({ locale, onClose, onLoaded }: CaptureModalProps) {
                     if (f) void handleImportCursor(f);
                   }}
                 />
+                {pendingCursorTrack && "format" in pendingCursorTrack && <>
+                  <label className="telemetry-offset">{locale === "zh" ? "时间偏移 ms" : "Time offset in ms"}
+                    <input type="number" step="1" defaultValue={0} onChange={e => setOffsetMs(e.currentTarget.valueAsNumber)} />
+                  </label>
+                  <button type="button" data-testid="apply-telemetry" className="btn btn-cobalt"
+                    disabled={busy || !Number.isSafeInteger(offsetMs)}
+                    onClick={() => {
+                      try {
+                        onApplyTelemetry(pendingCursorTrack, offsetMs);
+                        onClose();
+                      } catch {
+                        setErrorMsg(locale === "zh" ? "事件不在原片时间内，请调整偏移。" : "No events overlap the source. Adjust the offset.");
+                      }
+                    }}>
+                    {locale === "zh" ? "替换当前工程的光标、变焦和快捷键" : "Replace pointer, zooms and shortcuts in this project"}
+                  </button>
+                </>}
               </div>
 
               <div className="card-block">

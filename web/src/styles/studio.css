@@ -1360,3 +1360,38 @@ input[type="range"]::-webkit-slider-thumb {
   width: 100%; border: 1px solid var(--rule); border-radius: 5px;
   background: #121620; color: var(--ink-primary); padding: 5px;
 }
+
+.seg-group.device-frames {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.device-frames .seg-btn { padding: 0 2px; }
+.telemetry-offset { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.telemetry-offset input { width: 100px; color: var(--ink-primary); background: var(--bg-inset); border: 1px solid var(--rule); border-radius: 5px; padding: 5px; }
+.mastering-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+.mastering-options label { display: grid; gap: 5px; color: var(--ink-secondary); font-size: 12px; }
+.mastering-options select {
+  min-width: 0; background: var(--bg-inset); color: var(--ink-primary);
+  border: 1px solid var(--rule); border-radius: 5px; padding: 7px;
+}
+.mask-row { padding: 6px 10px 10px; border: 1px solid var(--rule); border-radius: var(--radius-sm); }
+.mask-clock, .mask-actions { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.mask-actions { flex-wrap: wrap; }
+.mask-actions .btn { flex: 1; }
+.mask-clock { color: var(--ink-secondary); font-size: 10.5px; }
+.mask-lane {
+  position: relative; height: 26px; margin: 5px 0 9px; touch-action: none; user-select: none;
+  border-radius: 5px; background: repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 10%), var(--bg-inset);
+}
+.mask-lane i { position: absolute; top: -2px; bottom: -2px; width: 1px; background: #fff; pointer-events: none; }
+.mask-interval { position: absolute; inset-block: 2px; background: #815321; border-radius: 4px; min-width: 1px; }
+.mask-interval button { position: absolute; inset-block: 0; border: 0; padding: 0; border-radius: 4px; }
+.mask-interval [data-grip="move"] { inset-inline: 0; background: transparent; cursor: grab; }
+.mask-interval [data-grip="start"], .mask-interval [data-grip="end"] {
+  width: 13px; cursor: ew-resize; z-index: 1; background: var(--amber);
+}
+.mask-interval [data-grip="start"] { left: -3px; }
+.mask-interval [data-grip="end"] { right: -3px; }
+.mask-interval [data-grip="start"]::after, .mask-interval [data-grip="end"]::after {
+  content: ""; display: block; height: 10px; width: 2px; margin: auto; background: #54320b;
+}

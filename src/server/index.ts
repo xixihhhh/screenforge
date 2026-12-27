@@ -28,7 +28,7 @@ import { toggleProjectSilenceCut } from "../engine/timeline.js";
 import { exportSrt, exportVtt } from "../export/captions.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
-import { buildFfmpegRenderPlan } from "../render/ffmpeg-plan.js";
+import { buildFfmpegRenderPlan, renderSettings } from "../render/ffmpeg-plan.js";
 import { checkFfmpegAvailability, renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
 import { bindMedia, boundAsset, mediaKind, missingBindings, registerMedia, streamAsset } from "./media.js";
 import { ProjectStore, type RenderJobRecord } from "../storage/project-store.js";
@@ -489,6 +489,13 @@ export async function createStudioServer(
           ) as RenderPreset;
           const fps = typeof body.fps === "number" ? body.fps : preset === "gif" ? 15 : 60;
           const dryRun = Boolean(body.dryRun);
+          let settings;
+          try {
+            settings = renderSettings(body.encoder, body.audioMastering);
+          } catch (error) {
+            sendJson(res, 400, { error: (error as Error).message });
+            return;
+          }
           const source = project.source;
           const bound = boundAsset(project, assetsDir, "video");
           const inputVideoPath = typeof body.inputVideoPath === "string" ? body.inputVideoPath
@@ -516,6 +523,7 @@ export async function createStudioServer(
               : join(renderOutputDir, `${project.id}-${jobId}.${ext}`);
 
           const plan = buildFfmpegRenderPlan(project, {
+            ...settings,
             preset,
             fps,
             inputVideoPath,
@@ -547,6 +555,7 @@ export async function createStudioServer(
               if (running) emitSse(jobId, "progress", running);
               try {
                 const renderRes = await renderProjectWithFfmpeg(project, {
+                  ...settings,
                   preset,
                   fps: plan.fps,
                   inputVideoPath,
@@ -571,6 +580,10 @@ export async function createStudioServer(
                   status: "completed",
                   progress: 100,
                   outputPath: renderRes.outputPath,
+                  encoder: renderRes.encoder ?? undefined,
+                  encoderFallback: renderRes.encoderFallback,
+                  audioMastering: renderRes.audioMastering,
+                  filtergraph: renderRes.plan.passes[0]?.filterComplex ?? null,
                 });
                 if (done) {
                   emitSse(jobId, "done", {

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type CameraTrackEvaluator,
+  type AudioMastering,
+  type EncoderPreference,
   type RenderPreset,
   type ScreenForgeProject,
   buildFfmpegRenderPlan,
@@ -53,6 +55,9 @@ export function ExportDrawer({
   const t = MESSAGES[locale];
   const [preset, setPreset] = useState<RenderPreset>("4k");
   const [fps, setFps] = useState<number>(60);
+  const zh = locale === "zh";
+  const [encoder, setEncoder] = useState<EncoderPreference>("auto");
+  const [audioMastering, setAudioMastering] = useState<AudioMastering>("off");
   const [copied, setCopied] = useState(false);
   const [showFiltergraph, setShowFiltergraph] = useState(false);
   const [webmBusy, setWebmBusy] = useState(false);
@@ -75,10 +80,12 @@ export function ExportDrawer({
       buildFfmpegRenderPlan(project, {
         preset,
         fps,
+        encoder,
+        audioMastering,
         hasAudio: Boolean(project.source.assets?.video?.probe.hasAudio || project.audio.sourcePath),
         useSyntheticInput: project.source.syntheticDemo === true && !project.source.videoPath && !project.source.assetId,
       }),
-    [project, preset, fps],
+    [project, preset, fps, encoder, audioMastering],
   );
 
   const handleSelectPreset = (nextPreset: RenderPreset, defaultFps: number) => {
@@ -116,6 +123,8 @@ export function ExportDrawer({
       const { job } = await apiStartRender(project.id, {
         preset,
         fps,
+        encoder,
+        audioMastering,
         useSyntheticInput: project.source.syntheticDemo === true && !project.source.videoPath && !project.source.assetId,
       });
       setActiveJob(job);
@@ -226,6 +235,22 @@ export function ExportDrawer({
               ))}
             </div>
 
+            {preset !== "gif" && <div className="mastering-options">
+              {preset !== "webm" && <label>{zh ? "视频编码" : "H.264 encoder"}
+                <select value={encoder} onChange={e => setEncoder(e.target.value as EncoderPreference)}>
+                  <option value="auto">{zh ? "自动" : "Auto"}</option>
+                  <option value="hardware">{zh ? "硬件优先" : "Prefer hardware"}</option>
+                  <option value="software">{zh ? "软件" : "Software"} · libx264</option>
+                </select>
+              </label>}
+              <label>{zh ? "人声母带" : "Voice mastering"}
+                <select value={audioMastering} onChange={e => setAudioMastering(e.target.value as AudioMastering)}>
+                  <option value="off">{zh ? "关闭" : "Off"}</option>
+                  <option value="podcast-16lufs">{zh ? "播客" : "Podcast"} · −16 LUFS</option>
+                  <option value="clean-voice">{zh ? "降噪" : "Clean voice"} · −16 LUFS</option>
+                </select>
+              </label>
+            </div>}
             {isLocalStudio ? (
               <>
                 <button
@@ -255,6 +280,10 @@ export function ExportDrawer({
                       <span>{activeJob.status.toUpperCase()}</span>
                       <span>{activeJob.progress}%</span>
                     </div>
+                    {activeJob.encoder && <div className="tabular" data-testid="render-receipt">
+                      {activeJob.encoder}{activeJob.encoderFallback && (zh ? " · 已回退到软件编码" : " · Software fallback")}
+                      {activeJob.audioMastering !== "off" && ` · ${activeJob.audioMastering}`}
+                    </div>}
                     {activeJob.status === "completed" && (
                       <a
                         href={`/api/renders/${encodeURIComponent(activeJob.id)}/download`}

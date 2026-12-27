@@ -125,8 +125,15 @@ describe("Source redaction before spring crop and blur", () => {
       const raw = await Promise.all(files.map(file => render(file, [])));
       expect(raw[0]).not.toBe(raw[1]);
       for (const [speed, sourceIn, fps] of [[1.5, 0, 30], [1, 10, 30], [1, 50, 30], [1.75, 26, 24], [0.5, 12, 60]]) {
-        const masked = await Promise.all(files.map(file => render(file, [{ ...mask, startMs: 500, endMs: 1500 }], speed, sourceIn, fps)));
-        expect(masked[0], `${speed}x, in ${sourceIn}ms, ${fps}fps`).toBe(masked[1]);
+        // Shrink the selected rectangle by four native pixels and restore
+        // the coverage via the same margin the timeline editor stores.
+        const padded = { ...mask, x: (rect.x + 4) / width, y: (rect.y + 4) / height, width: (rect.width - 8) / width,
+          height: (rect.height - 8) / height, paddingPx: 4 };
+        for (const selected of [mask, padded]) {
+          const masked = await Promise.all(files.map(file => render(file,
+            [{ ...selected, startMs: 500, endMs: 1500 }], speed, sourceIn, fps)));
+          expect(masked[0], `${speed}x, in ${sourceIn}ms, ${fps}fps, margin ${selected.paddingPx ?? 0}`).toBe(masked[1]);
+        }
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

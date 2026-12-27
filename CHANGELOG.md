@@ -4,6 +4,13 @@ All notable changes to **ScreenForge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-27
+
+- Probe VideoToolbox, NVENC and VAAPI by encoding frames and retry a failed MP4 job with libx264. Receipts include the actual encoder and mastering mode.
+- Master the edited audio at −16 LUFS with optional noise reduction and a gentle gate.
+- Share browser, macOS and phone geometry across Studio and local output. Move, time, expand and preview source masks.
+- Record authorized, page-local interactions with a standalone ES module and import the sidecar as click-anchored zooms and shortcuts.
+
 ## [0.3.0] - 2026-12-27
 
 - Exclude recorder controls and ordinary typing from cursor telemetry, auto-zoom and keyboard badges. Ignore composition, repeats and shortcuts typed into editable fields.

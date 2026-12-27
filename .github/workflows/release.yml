@@ -75,6 +75,10 @@ jobs:
           cat > release-notes.md <<EOF
           ## ScreenForge ${TAG}
 
+          Choose browser, macOS or phone framing. Drag mask handles on the source timeline, set a pixel margin and preview the result. Import consented demo-page clicks from .sforge-telemetry.json using the self-hosted page-recorder.js module.
+
+          Use --encoder auto for tested VideoToolbox, NVENC or VAAPI acceleration with software fallback. The JSON receipt records the actual encoder. Local voice presets --audio-mastering podcast-16lufs and clean-voice target −16 LUFS.
+
           Draw a source mask in the Stage panel to hide a fixed area before spring zoom and motion blur. Timed masks use source milliseconds and protect neighboring samples during trims and retiming. Leave space around compressed edges. Rendered pixels are covered, but original media, project files and interchange exports can reveal the source. Review audio, webcam, shortcuts and captions separately.
 
           Capture ignores recorder controls and ordinary typed characters. Only page-local shortcuts and pointer activity can enter the event track.

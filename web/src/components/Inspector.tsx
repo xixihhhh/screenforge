@@ -1,4 +1,4 @@
-import { SourceMasks } from "./SourceMasks.js";
+import { SourceMasks, type MaskPreviewProps } from "./SourceMasks.js";
 import { useMemo, useRef } from "react";
 import {
   SPRING_PRESETS,
@@ -20,7 +20,7 @@ import { type Locale, MESSAGES } from "../i18n.js";
 
 export type InspectorTabId = "stage" | "zoom" | "pip" | "keys";
 
-interface InspectorProps {
+interface InspectorProps extends MaskPreviewProps {
   locale: Locale;
   project: ScreenForgeProject;
   activeTab: InspectorTabId;
@@ -101,6 +101,7 @@ export function Inspector({
   selectingMask,
   onToggleMask,
   onMasksChange,
+  playheadMs, movingMaskId, onMaskPreview,
   onUpdateStage,
   onUploadWallpaper,
   onSelectZoom,
@@ -160,7 +161,8 @@ export function Inspector({
       <div className="inspector-body">
         {activeTab === "stage" && (
           <>
-            <SourceMasks project={project} locale={locale} selecting={selectingMask}
+            <SourceMasks project={project} locale={locale} selecting={selectingMask && !movingMaskId}
+              playheadMs={playheadMs} movingMaskId={movingMaskId} onMaskPreview={onMaskPreview}
               onToggle={onToggleMask} onChange={onMasksChange} />
             <div className="field-section">
               <div className="section-label">
@@ -211,10 +213,12 @@ export function Inspector({
 
             <div className="field-section">
               <div className="section-label">{t.windowBezel}</div>
-              <div className="seg-group" style={{ width: "100%" }}>
+              <div className="seg-group device-frames">
                 {(
                   [
                     ["macos", t.bezelMacos],
+                    ["browser", locale === "zh" ? "浏览器" : "Browser"],
+                    ["phone", locale === "zh" ? "手机 9:16" : "Phone 9:16"],
                     ["minimal", t.bezelMinimal],
                     ["none", t.bezelNone],
                   ] as Array<[WindowFrameStyle, string]>
@@ -224,6 +228,8 @@ export function Inspector({
                     type="button"
                     style={{ flex: 1 }}
                     className={`seg-btn${project.stage.windowFrame === frame ? " active" : ""}`}
+                    data-testid={`frame-${frame}`}
+                    aria-pressed={project.stage.windowFrame === frame}
                     onClick={() => onUpdateStage({ windowFrame: frame })}
                   >
                     {label}

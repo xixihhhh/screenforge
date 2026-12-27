@@ -16,6 +16,11 @@ import { type MediaAsset, type MediaProbeInfo, type RenderPreset, type ScreenFor
 import {
   type CompiledFfmpegPlan,
   type FfmpegPlanOptions,
+  type H264Encoder,
+  type VideoEncoder,
+  type AudioMastering,
+  h264Settings,
+  renderSettings,
   buildFfmpegRenderPlan,
 } from "./ffmpeg-plan.js";
 
@@ -46,6 +51,10 @@ export interface RenderExecutionOptions extends Omit<FfmpegPlanOptions, "hasAudi
 
 export interface RenderExecutionResult {
   plan: CompiledFfmpegPlan;
+  /** Null for dry runs, which never make hardware claims. */
+  encoder: VideoEncoder | null;
+  encoderFallback?: "probe-failed" | "encode-failed";
+  audioMastering: AudioMastering;
   outputPath: string;
   bytesWritten: number;
   elapsedMs: number;
@@ -56,9 +65,10 @@ export interface RenderExecutionResult {
 function runCapture(
   binary: string,
   args: string[],
+  timeout?: number,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolvePromise) => {
-    const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"], timeout, killSignal: "SIGKILL" });
     let stdout = "";
     let stderr = "";
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -74,6 +84,32 @@ function runCapture(
       resolvePromise({ code: code ?? 1, stdout, stderr });
     });
   });
+}
+
+/** An encoder listed by a build may lack a driver, device, session or
+ * support for the requested dimensions. Require two real H.264 packets. */
+export async function probeH264Encoder(
+  ffmpegBin: string,
+  { width, height, fps, preset }: Pick<CompiledFfmpegPlan, "width" | "height" | "fps" | "preset">,
+): Promise<H264Encoder> {
+  const list = await runCapture(ffmpegBin, ["-nostdin", "-hide_banner", "-encoders"], 5000);
+  if (list.code !== 0) return "libx264";
+  const available = new Set(list.stdout.split(/\r?\n/).map(line => line.trim().split(/\s+/)[1]));
+  for (const codec of ["h264_videotoolbox", "h264_nvenc", "h264_vaapi"] as const) {
+    if (!available.has(codec)) continue;
+    const settings = h264Settings(codec, preset === "4k");
+    const result = await runCapture(ffmpegBin, [
+      "-nostdin", "-hide_banner", "-loglevel", "error", ...settings.device,
+      "-f", "lavfi", "-i", `color=black:s=${width}x${height}:r=${fps},format=rgba`,
+      "-vf", settings.filter, "-frames:v", "2", "-an", ...settings.options, "-f", "framecrc", "pipe:1",
+    ], 8000);
+    const packets = result.stdout.split(/\r?\n/).filter(line => /^0,/.test(line) && Number(line.split(",")[4]) > 0);
+    if (result.code === 0 && !result.stderr.trim() && packets.length === 2 &&
+        result.stdout.includes("#codec_id 0: h264") && result.stdout.includes(`#dimensions 0: ${width}x${height}`)) {
+      return codec;
+    }
+  }
+  return "libx264";
 }
 
 export async function checkFfmpegAvailability(
@@ -296,6 +332,7 @@ export async function renderProjectWithFfmpeg(
   options: RenderExecutionOptions = {},
 ): Promise<RenderExecutionResult> {
   const startedAt = Date.now();
+  const { encoder } = renderSettings(options.encoder, options.audioMastering);
   const ffmpegBin = options.ffmpegBin ?? "ffmpeg";
   const ffprobeBin = options.ffprobeBin ?? "ffprobe";
   const preset: RenderPreset = options.preset ?? "1080p";
@@ -357,7 +394,7 @@ export async function renderProjectWithFfmpeg(
     }
   }
 
-  const plan = buildFfmpegRenderPlan(project, {
+  const planOptions: FfmpegPlanOptions = {
     ...options,
     preset,
     outputPath: absOutput,
@@ -365,27 +402,57 @@ export async function renderProjectWithFfmpeg(
     inputVideoPath: candidateInput ? resolve(candidateInput) : undefined,
     useSyntheticInput,
     inputAudioPath: audioPath ? resolve(audioPath) : undefined,
-    hasAudio: Boolean(hasAudio),
-  });
+    hasAudio: Boolean(hasAudio ?? (audioPath || project.source.assets?.video?.probe.hasAudio)),
+  };
+  const softwarePlan = buildFfmpegRenderPlan(project, planOptions);
+  let plan = softwarePlan;
 
   if (options.dryRun) {
     return {
       plan,
       outputPath: absOutput,
+      encoder: null,
+      audioMastering: "off",
       bytesWritten: 0,
       elapsedMs: Date.now() - startedAt,
       dryRun: true,
     };
   }
 
+  let encoderFallback: RenderExecutionResult["encoderFallback"];
+  if (encoder !== "software" && softwarePlan.videoEncoder === "libx264") {
+    const codec = await probeH264Encoder(ffmpegBin, softwarePlan);
+    if (codec === "libx264") encoderFallback = "probe-failed";
+    else plan = buildFfmpegRenderPlan(project, planOptions, codec);
+  }
   mkdirSync(dirname(absOutput), { recursive: true });
   const temp = `${absOutput}.${randomUUID()}${extname(absOutput)}`;
   const stageProject = useSyntheticInput
     ? { ...project, source: { ...project.source, syntheticDemo: true, videoPath: undefined } }
     : project;
-  try {
+  let probedOutput: MediaProbeInfo | null = null;
+  const encode = async () => {
     for (let i = 0; i < plan.passes.length; i++) {
       await encodePass(ffmpegBin, stageProject, plan, inputs, i, temp, options.onProgress);
+    }
+    probedOutput = await probeMedia(temp, ffprobeBin);
+    if (!probedOutput?.hasVideo || probedOutput.width !== plan.width || probedOutput.height !== plan.height ||
+        (planOptions.hasAudio && preset !== "gif" && !probedOutput.hasAudio) ||
+        ((preset === "1080p" || preset === "4k") && probedOutput.videoCodec !== "h264")) {
+      throw new Error("The encoded file is incomplete. Check FFmpeg and the source tracks.");
+    }
+  };
+  try {
+    try {
+      await encode();
+    } catch (error) {
+      if (plan === softwarePlan) throw error;
+      // A hardware session may disappear mid-job. Discard all partial bytes
+      // and replay from the original masked source through the software plan.
+      rmSync(temp, { force: true });
+      encoderFallback = "encode-failed";
+      plan = softwarePlan;
+      await encode();
     }
     // Avoid publishing a completed artifact if a source changed mid-render.
     for (const asset of checked) {
@@ -398,11 +465,13 @@ export async function renderProjectWithFfmpeg(
   }
 
   const stat = statSync(absOutput);
-  const probedOutput = await probeMedia(absOutput, ffprobeBin);
 
   return {
     plan,
     outputPath: absOutput,
+    encoder: plan.videoEncoder,
+    encoderFallback,
+    audioMastering: plan.audioMastering,
     bytesWritten: stat.size,
     elapsedMs: Date.now() - startedAt,
     dryRun: false,

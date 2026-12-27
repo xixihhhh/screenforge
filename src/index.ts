@@ -13,6 +13,7 @@ export type {
 
 export {
   checkFfmpegAvailability,
+  probeH264Encoder,
   probeMedia,
   generateSyntheticTestVideo,
   renderProjectWithFfmpeg,

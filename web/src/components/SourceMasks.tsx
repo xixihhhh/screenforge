@@ -1,11 +1,86 @@
 import { useState, type PointerEvent } from "react";
 import {
-  type CameraFrameState, type RedactionMask, type ScreenForgeProject, clamp, sourceMaskBounds,
+  type CameraFrameState, type RedactionMask, type ScreenForgeProject, clamp, sourceMaskBounds, mapTimelineToSourceMs,
 } from "../../../src/browser-engine.js";
 import type { StageFrameLayout } from "../canvas/stage-renderer.js";
 import type { Locale } from "../i18n.js";
 
-interface PanelProps {
+type MaskRange = { startMs: number; endMs: number };
+type Grip = "start" | "move" | "end";
+
+function MaskLane({ duration, range, sourceMs, zh, onCommit }: {
+  duration: number; range: MaskRange; sourceMs: number; zh: boolean; onCommit: (range: MaskRange) => void;
+}) {
+  const [drag, setDrag] = useState<{ grip: Grip; id: number; from: number; draft: MaskRange } | null>(null);
+  const { startMs, endMs } = drag?.draft ?? range;
+  const pct = (time: number) => `${100 * clamp(time / duration, 0, 1)}%`;
+  const shift = (grip: Grip, delta: number): MaskRange => {
+    const { startMs: a, endMs: b } = range;
+    if (grip === "start") return { startMs: clamp(a + delta, 0, b - 1), endMs: b };
+    if (grip === "end") return { startMs: a, endMs: clamp(b + delta, a + 1, duration) };
+    const move = clamp(delta, -a, duration - b);
+    return { startMs: a + move, endMs: b + move };
+  };
+  const change = (event: PointerEvent<HTMLDivElement>) =>
+    shift(drag!.grip, Math.round((event.clientX - drag!.from) * duration / event.currentTarget.getBoundingClientRect().width));
+  const names = zh ? ["调整起点", "移动时间段", "调整终点"] : ["Trim start", "Move interval", "Trim end"];
+  return <div className="mask-range">
+    <div className="tabular mask-clock">
+      <span>{zh ? "原片" : "Source"} · {(startMs / 1000).toFixed(3)}–{(endMs / 1000).toFixed(3)} s</span>
+      <span>{(duration / 1000).toFixed(2)} s</span>
+    </div>
+    <div className="mask-lane" data-testid="mask-lane"
+      onPointerDown={event => {
+        const grip = (event.target as HTMLElement).closest("button")?.dataset.grip as Grip | undefined;
+        if (!grip || event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDrag({ grip, id: event.pointerId, from: event.clientX, draft: range });
+      }}
+      onPointerMove={event => {
+        if (drag?.id === event.pointerId) setDrag({ ...drag, draft: change(event) });
+      }}
+      onLostPointerCapture={() => setDrag(null)}
+      onPointerCancel={() => setDrag(null)}
+      onPointerUp={event => {
+        if (event.pointerId !== drag?.id) return;
+        const next = change(event);
+        if (next.startMs !== range.startMs || next.endMs !== range.endMs) onCommit(next);
+        setDrag(null);
+      }}>
+      <div className="mask-interval" style={{ left: pct(startMs), width: pct(endMs - startMs) }}>
+        {(["start", "move", "end"] as const).map((grip, i) => (
+          <button type="button" key={grip} data-grip={grip} aria-label={names[i]} title={names[i]}
+            onKeyDown={e => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              e.preventDefault();
+              e.stopPropagation();
+              onCommit(shift(grip, (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 100 : 10)));
+            }} />
+        ))}
+      </div>
+      <i style={{ left: pct(sourceMs) }} />
+    </div>
+  </div>;
+}
+
+// Return the midpoint of a visible source interval after cuts and retiming.
+function previewTime(project: ScreenForgeProject, start: number, end: number) {
+  for (const seg of project.videoSegments) {
+    const a = Math.max(start, seg.sourceInMs);
+    const b = Math.min(end, seg.sourceInMs + (seg.endMs - seg.startMs) * seg.speed);
+    if (a < b) return seg.startMs + ((a + b) / 2 - seg.sourceInMs) / seg.speed;
+  }
+  return null;
+}
+
+export interface MaskPreviewProps {
+  playheadMs: number;
+  movingMaskId: string | null;
+  onMaskPreview: (ms: number, moveId?: string) => void;
+}
+
+interface PanelProps extends MaskPreviewProps {
   project: ScreenForgeProject;
   locale: Locale;
   selecting: boolean;
@@ -13,7 +88,7 @@ interface PanelProps {
   onChange: (masks: RedactionMask[]) => void;
 }
 
-export function SourceMasks({ project, locale, selecting, onToggle, onChange }: PanelProps) {
+export function SourceMasks({ project, locale, selecting, onToggle, onChange, playheadMs, movingMaskId, onMaskPreview }: PanelProps) {
   const zh = locale === "zh";
   const masks = project.redactionMasks ?? [];
   const { width, height, durationMs } = project.source;
@@ -32,7 +107,9 @@ export function SourceMasks({ project, locale, selecting, onToggle, onChange }: 
         }}>{zh ? "遮挡整个画面" : "Cover full frame"}</button>
       </div>}
       {masks.map((mask, index) => {
-        const rect = sourceMaskBounds(mask, width, height);
+        const rect = sourceMaskBounds({ ...mask, paddingPx: 0 }, width, height);
+        const visible = previewTime(project, mask.startMs ?? 0, mask.endMs ?? durationMs);
+        const moving = mask.id === movingMaskId;
         const update = (patch: Partial<RedactionMask>) => onChange(masks.map(m => m.id === mask.id ? { ...m, ...patch } : m));
         const start = mask.startMs ?? 0;
         const end = mask.endMs ?? durationMs;
@@ -47,7 +124,8 @@ export function SourceMasks({ project, locale, selecting, onToggle, onChange }: 
               }} />
           </label>
         );
-        return <details className="mask-row" key={mask.id}>
+        return <div className="mask-row" key={mask.id}>
+          <details>
           <summary>{zh ? "遮挡" : "Mask"} {index + 1} · {rect.width} × {rect.height} px</summary>
           <div className="mask-fields">
             {field(zh ? "左侧 px" : "Left px", rect.x, 0, width - rect.width, n => update({ x: n / width }))}
@@ -56,13 +134,26 @@ export function SourceMasks({ project, locale, selecting, onToggle, onChange }: 
             {field(zh ? "高度 px" : "Height px", rect.height, 1, height - rect.y, n => update({ height: n / height }))}
             {field(zh ? "原片起点 ms" : "Source in ms", start, 0, end - 1, n => update({ startMs: n }))}
             {field(zh ? "原片终点 ms" : "Source out ms", end, start + 1, durationMs, n => update({ endMs: n }))}
+            {field(zh ? "外扩留边 px" : "Margin px", mask.paddingPx ?? 0, 0, 32768, n => update({ paddingPx: n }))}
           </div>
+          </details>
+          <MaskLane duration={durationMs} range={{ startMs: start, endMs: end }} zh={zh}
+            sourceMs={mapTimelineToSourceMs(project.videoSegments, playheadMs)?.sourceMs ?? 0} onCommit={update} />
+          <div className="mask-actions">
+          <button type="button" className="btn btn-sm" data-testid="mask-preview" disabled={visible === null}
+            onClick={() => onMaskPreview(visible!)}>{zh ? "预演" : "Preview"}</button>
+          <button type="button" className="btn btn-sm" data-testid="mask-move" aria-pressed={moving} disabled={visible === null}
+            onClick={() => onMaskPreview(visible!, moving ? undefined : mask.id)}>
+            {moving ? (zh ? "取消" : "Cancel") : (zh ? "移动" : "Move")}</button>
           <button type="button" className="btn btn-sm btn-danger" onClick={() => {
             if (window.confirm(zh ? "移除后，这块原画面将重新可见。确认移除？" : "Remove this mask and reveal the original area?")) {
               onChange(masks.filter(m => m.id !== mask.id));
             }
-          }}>{zh ? "移除遮挡" : "Remove mask"}</button>
-        </details>;
+          }}>{zh ? "移除" : "Remove"}</button>
+          </div>
+          {visible === null && <span>{zh ? "这段原片已剪掉" : "This interval was cut from the timeline."}</span>}
+          {moving && <span>{zh ? "在预览中拖动选框，松开应用。" : "Drag the selection in the preview. Release to apply."}</span>}
+        </div>;
       })}
     </div>
   );
@@ -82,14 +173,22 @@ interface SelectionProps {
   layout: StageFrameLayout;
   width: number;
   height: number;
+  moving?: RedactionMask;
   onAdd: (mask: RedactionMask) => void;
 }
 
-export function MaskSelection({ frame, layout, width, height, onAdd }: SelectionProps) {
+export function MaskSelection({ frame, layout, width, height, moving, onAdd }: SelectionProps) {
   const [drag, setDrag] = useState<{ from: Point; to: Point; id: number } | null>(null);
   const { viewport } = frame;
+  const moved = (mask: RedactionMask, from: Point, to: Point) => ({
+    ...mask,
+    x: clamp(mask.x + (to.x - from.x) * viewport.width, 0, 1 - mask.width),
+    y: clamp(mask.y + (to.y - from.y) * viewport.height, 0, 1 - mask.height),
+  });
+  const outline = moving && drag ? moved(moving, drag.from, drag.to) : moving;
   const pct = (n: number) => `${n * 100}%`;
   return <div className="mask-selection" data-testid="mask-selection" style={{
+    cursor: moving ? "move" : "crosshair", overflow: "hidden",
     left: pct(layout.contentX / width), top: pct(layout.contentY / height),
     width: pct(layout.contentW / width), height: pct(layout.contentH / height),
   }}
@@ -110,6 +209,10 @@ export function MaskSelection({ frame, layout, width, height, onAdd }: Selection
       const { from } = drag;
       const to = relativePoint(event);
       setDrag(null);
+      if (moving) {
+        onAdd(moved(moving, from, to));
+        return;
+      }
       if (from.x === to.x || from.y === to.y) return;
       onAdd({
         id: crypto.randomUUID(),
@@ -119,7 +222,10 @@ export function MaskSelection({ frame, layout, width, height, onAdd }: Selection
         height: Math.abs(from.y - to.y) * viewport.height,
       });
     }}>
-    {drag && <span style={{
+    {outline ? <span data-testid="moving-mask" style={{
+      left: pct((outline.x - viewport.x) / viewport.width), top: pct((outline.y - viewport.y) / viewport.height),
+      width: pct(outline.width / viewport.width), height: pct(outline.height / viewport.height),
+    }} /> : drag && <span style={{
       left: pct(Math.min(drag.from.x, drag.to.x)), top: pct(Math.min(drag.from.y, drag.to.y)),
       width: pct(Math.abs(drag.from.x - drag.to.x)), height: pct(Math.abs(drag.from.y - drag.to.y)),
     }} />}

@@ -1,16 +1,17 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.3.0-6bae7344) */
-const CACHE_NAME = "screenforge-pwa-v0.3.0-6bae7344";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-815c9206) */
+const CACHE_NAME = "screenforge-pwa-v0.4.0-815c9206";
 const PRECACHE_URLS = [
   "./",
   "./api/health",
-  "./assets/browser-media-DDuuE0kJ.js",
+  "./assets/browser-media-CO6sw6p2.js",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
-  "./assets/index-CfdJWkZd.js",
-  "./assets/index-Dvldb21T.css",
+  "./assets/index-DyGNPglP.js",
+  "./assets/index-saT7J_UW.css",
   "./favicon.svg",
   "./index.html",
-  "./manifest.webmanifest"
+  "./manifest.webmanifest",
+  "./page-recorder.js"
 ];
 
 self.addEventListener("install", (event) => {

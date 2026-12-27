@@ -3,10 +3,10 @@
   "name": "io.github.xixihhhh/screenforge",
   "title": "ScreenForge",
   "description": "Plan and render screen demos with spring zoom, source masks and offline media tools.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "repository": {
     "source": "github",
     "url": "https://github.com/xixihhhh/screenforge"
   },
-  "websiteUrl": "https://github.com/xixihhhh/screenforge/blob/v0.3.0/README.md#8-tool-stdio-mcp-server-claude--cursor--codex"
+  "websiteUrl": "https://github.com/xixihhhh/screenforge/blob/v0.4.0/README.md#8-tool-stdio-mcp-server-claude--cursor--codex"
 }

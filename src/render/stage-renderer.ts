@@ -3,7 +3,7 @@
  *
  * Shared by Studio preview, browser WebM and local FFmpeg export.
  * 1. Curated editorial studio wallpapers (7 built-in + custom uploaded image)
- * 2. Window bezel (`macos` / `minimal` / `none`) + adjustable padding, radius & drop shadow
+ * 2. Browser, macOS, phone and minimal window frames + adjustable padding, radius & drop shadow
  * 3. Real 2nd-order spring camera viewport crop (`frame.viewport`, zero black-edge leaks)
  * 4. Subtle velocity-coupled directional motion blur trails
  * 5. Smooth cursor + animated vermilion click ripple rings
@@ -54,10 +54,11 @@ function sourceSurface(ctx: CanvasRenderingContext2D, width: number, height: num
 
 /** Outward rounding covers every pixel touched by a fractional selection. */
 export function sourceMaskBounds(mask: RedactionMask, width: number, height: number) {
-  const left = Math.floor(mask.x * width);
-  const top = Math.floor(mask.y * height);
-  const right = Math.min(width, Math.ceil((mask.x + mask.width) * width));
-  const bottom = Math.min(height, Math.ceil((mask.y + mask.height) * height));
+  const margin = mask.paddingPx ?? 0;
+  const left = Math.max(0, Math.floor(mask.x * width) - margin);
+  const top = Math.max(0, Math.floor(mask.y * height) - margin);
+  const right = Math.min(width, Math.ceil((mask.x + mask.width) * width) + margin);
+  const bottom = Math.min(height, Math.ceil((mask.y + mask.height) * height) + margin);
   return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
 
@@ -167,18 +168,31 @@ export function computeStageLayout(
   const availH = canvasHeight * (1 - padFrac * 2);
 
   const srcAspect = Math.max(0.25, project.source.width / Math.max(1, project.source.height));
-  const titleBarH =
-    project.stage.windowFrame === "macos"
-      ? Math.max(22, Math.round(canvasHeight * 0.036))
-      : project.stage.windowFrame === "minimal"
-        ? Math.max(8, Math.round(canvasHeight * 0.012))
-        : 0;
+  const style = project.stage.windowFrame;
+  if (style === "phone") {
+    // Fit the entire source between the camera and home bar. In particular,
+    // a landscape recording is never stretched or silently cropped to portrait.
+    const frameW = Math.min(availW, availH * 9 / 16);
+    const frameH = frameW * 16 / 9;
+    const contentW = Math.min(frameW * 0.944, (frameH - frameW * 0.17) * srcAspect);
+    const contentH = contentW / srcAspect;
+    return {
+      frameX: (canvasWidth - frameW) / 2, frameY: (canvasHeight - frameH) / 2,
+      frameW, frameH, contentW, contentH, titleBarH: 0,
+      contentX: (canvasWidth - contentW) / 2, contentY: (canvasHeight - contentH) / 2,
+    };
+  }
+  // Keep layout in floating-point stage coordinates. Rounding here would
+  // move the mask and pointer relative to the title bar at 4K.
+  const unit = Math.min(canvasWidth, canvasHeight);
+  const titleBarH = Math.min(availW / 6, availH * srcAspect / (6 + srcAspect),
+    unit * (style === "macos" ? 0.036 : style === "browser" ? 0.052 : style === "minimal" ? 0.012 : 0));
 
   // Fit source content inside available padded region keeping natural aspect ratio
   let contentW = availW;
   let contentH = contentW / srcAspect;
   if (contentH + titleBarH > availH) {
-    contentH = Math.max(60, availH - titleBarH);
+    contentH = availH - titleBarH;
     contentW = contentH * srcAspect;
   }
 
@@ -611,15 +625,15 @@ export function renderStageFrame(
 
   // 2. Framed Window Geometry + Drop Shadow
   const layout = computeStageLayout(project, canvasWidth, canvasHeight);
-  const scaledRadius = Math.round(
-    project.stage.cornerRadius * Math.min(1.25, canvasWidth / 1280),
-  );
+  const phone = project.stage.windowFrame === "phone";
+  const unit = Math.min(canvasWidth, canvasHeight) / 720;
+  const scaledRadius = phone ? layout.frameW * 0.115 : project.stage.cornerRadius * unit;
 
   ctx.save();
   if (project.stage.shadowStrength > 0.01) {
     ctx.shadowColor = `rgba(0, 0, 0, ${(0.55 * project.stage.shadowStrength).toFixed(3)})`;
-    ctx.shadowBlur = Math.round(48 * project.stage.shadowStrength);
-    ctx.shadowOffsetY = Math.round(22 * project.stage.shadowStrength);
+    ctx.shadowBlur = 48 * unit * project.stage.shadowStrength;
+    ctx.shadowOffsetY = 22 * unit * project.stage.shadowStrength;
   }
   roundRectPath(ctx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
   ctx.fillStyle = "#0F131A";
@@ -632,13 +646,60 @@ export function renderStageFrame(
   ctx.clip();
 
   // 3. Optional Window Bezel Titlebar
-  if (project.stage.windowFrame === "macos" && layout.titleBarH > 0) {
+  if (phone) {
+    const { frameX: x, frameY: y, frameW: w, frameH: h } = layout;
+    const rim = ctx.createLinearGradient(x, y, x + w, y + h);
+    ["#bfc5d0", "#4a515e", "#d8dce1", "#535865", "#929cac"].forEach((color, i) => rim.addColorStop(i / 4, color));
+    ctx.fillStyle = rim;
+    ctx.fillRect(x, y, w, h);
+    roundRectPath(ctx, x + w * 0.009, y + w * 0.009, w * 0.982, h - w * 0.018, w * 0.106);
+    ctx.fillStyle = "#090b10";
+    ctx.fill();
+    roundRectPath(ctx, x + w * 0.39, y + w * 0.028, w * 0.22, w * 0.035, w * 0.018);
+    ctx.fillStyle = "#1d222c";
+    ctx.fill();
+    ctx.fillStyle = "#465578";
+    ctx.beginPath();
+    ctx.arc(x + w * 0.58, y + w * 0.045, w * 0.009, 0, Math.PI * 2);
+    ctx.fill();
+    roundRectPath(ctx, x + w * 0.35, y + h - w * 0.047, w * 0.30, w * 0.009, w * 0.005);
+    ctx.fillStyle = "#c4c8d1";
+    ctx.fill();
+  } else if (project.stage.windowFrame === "browser") {
+    const { frameX: x, frameY: y, frameW: w, titleBarH: h } = layout;
+    ctx.fillStyle = "#242932";
+    ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = h * 0.038;
+    ctx.lineJoin = ctx.lineCap = "round";
+    ctx.strokeStyle = "#bdc4cf";
+    for (const [i, dir] of [-1, 1].entries()) {
+      const cx = x + h * (0.55 + i * 0.63);
+      ctx.beginPath();
+      ctx.moveTo(cx - dir * h * 0.13, y + h * 0.37);
+      ctx.lineTo(cx + dir * h * 0.01, y + h * 0.5);
+      ctx.lineTo(cx - dir * h * 0.13, y + h * 0.63);
+      ctx.stroke();
+    }
+    roundRectPath(ctx, x + h * 1.7, y + h * 0.18, w - h * 2.6, h * 0.64, h * 0.32);
+    ctx.fillStyle = "#121720";
+    ctx.fill();
+    ctx.fillStyle = "#c7cdd8";
+    ctx.font = `500 ${h * 0.30}px Inter, -apple-system, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(project.stage.windowTitle || project.name, x + w / 2 + h * 0.4, y + h / 2, w - h * 3.3);
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.arc(x + w - h * 0.45, y + h * (0.5 + 0.11 * i), h * 0.029, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (project.stage.windowFrame === "macos" && layout.titleBarH > 0) {
     ctx.fillStyle = "#191E28";
     ctx.fillRect(layout.frameX, layout.frameY, layout.frameW, layout.titleBarH);
     ctx.fillStyle = "#262E3E";
     ctx.fillRect(layout.frameX, layout.frameY + layout.titleBarH - 1, layout.frameW, 1);
 
-    const dotR = Math.max(3.5, layout.titleBarH * 0.165);
+    const dotR = layout.titleBarH * 0.165;
     const dotY = layout.frameY + layout.titleBarH / 2;
     const dotStart = layout.frameX + layout.titleBarH * 0.65;
     const dotStep = dotR * 3.1;
@@ -652,10 +713,10 @@ export function renderStageFrame(
 
     const title = project.stage.windowTitle || project.name;
     ctx.fillStyle = "#9BA5B8";
-    ctx.font = `500 ${Math.max(10, Math.round(layout.titleBarH * 0.36))}px Inter, -apple-system, sans-serif`;
+    ctx.font = `500 ${layout.titleBarH * 0.36}px Inter, -apple-system, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(title, layout.frameX + layout.frameW / 2, dotY + 0.5);
+    ctx.fillText(title, layout.frameX + layout.frameW / 2, dotY, layout.frameW - layout.titleBarH * 4);
   } else if (project.stage.windowFrame === "minimal" && layout.titleBarH > 0) {
     ctx.fillStyle = "#1D222E";
     ctx.fillRect(layout.frameX, layout.frameY, layout.frameW, layout.titleBarH);
@@ -664,7 +725,8 @@ export function renderStageFrame(
   // 4. Clipped Content Viewport with 2nd-Order Spring Camera Transform
   ctx.save();
   ctx.beginPath();
-  ctx.rect(layout.contentX, layout.contentY, layout.contentW, layout.contentH);
+  if (phone) roundRectPath(ctx, layout.contentX, layout.contentY, layout.contentW, layout.contentH, layout.frameW * 0.037);
+  else ctx.rect(layout.contentX, layout.contentY, layout.contentW, layout.contentH);
   ctx.clip();
 
   const { viewport } = frame;

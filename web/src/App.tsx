@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AspectRatio,
   type MediaKind,
+  type PageTelemetry,
+  importPageTelemetry,
+  parsePageTelemetry,
+  mapSourceToTimelineMs,
   type RedactionMask,
   mapTimelineToSourceMs,
   type ProjectSummary,
@@ -72,14 +76,16 @@ export function App() {
   );
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>("stage");
   const [mobilePane, setMobilePane] = useState<MobilePane>("timeline");
-  const [selectingMask, setSelectingMask] = useState(false);
+  const [maskTool, setMaskTool] = useState<{ moveId?: string } | null>(null);
+  const selectingMask = Boolean(maskTool);
+  const movingMaskId = maskTool?.moveId ?? null;
   const [showCaptureModal, setShowCaptureModal] = useState(false);
   const [showExportDrawer, setShowExportDrawer] = useState(false);
 
   const [health, setHealth] = useState<StudioHealth>({
     ok: true,
     name: "screenforge",
-    version: "0.3.0",
+    version: "0.4.0",
     mode: "browser-offline",
     ffmpegAvailable: false,
   });
@@ -123,7 +129,7 @@ export function App() {
     urls: Partial<Record<MediaKind, string>> = {}) => {
     setIsPlaying(false);
     setMediaError("");
-    setSelectingMask(false);
+    setMaskTool(null);
     setLocalUrls(urls);
     setMissing(missingMedia);
     setHistory(createHistoryState(loaded));
@@ -213,6 +219,16 @@ export function App() {
     }
   }, [health.mode, localUrls, project.id, openProject]);
 
+  const applyTelemetry = useCallback((track: PageTelemetry, offsetMs: number) => {
+    const edited = importPageTelemetry(project, track, offsetMs);
+    setHistory(h => commitProjectEdit(h, () => edited));
+    setMaskTool(null);
+    setIsPlaying(false);
+    setSelectedZoomId(edited.zoomClips[0]?.id ?? null);
+    const click = edited.cursorTrack.events.find(event => event.kind === "click");
+    if (click) setPlayheadMs(mapSourceToTimelineMs(edited.videoSegments, click.tMs) ?? 0);
+  }, [project]);
+
   // PWA file launches use the same media path as the import dialog.
   useEffect(() => {
     if (!ready) return;
@@ -224,13 +240,16 @@ export function App() {
       if (!handle) return;
       void handle.getFile().then(async (file) => {
         if (file.name.endsWith(".json")) {
-          await handleLoadedCapture({ project: normalizeProject(JSON.parse(await file.text())) });
+          const raw = JSON.parse(await file.text());
+          if (raw?.format === "sforge-telemetry" || file.name.endsWith(".sforge-telemetry.json")) {
+            applyTelemetry(parsePageTelemetry(raw), 0);
+          } else await handleLoadedCapture({ project: normalizeProject(raw) });
         } else if (file.type.startsWith("video/")) {
           await handleLoadedCapture(await videoImport(file));
         }
       }).catch((err) => setMediaError(err.message));
     });
-  }, [ready, handleLoadedCapture]);
+  }, [ready, handleLoadedCapture, applyTelemetry]);
 
   useEffect(() => {
     const url = project.stage.customWallpaperUrl;
@@ -325,7 +344,7 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (showCaptureModal || showExportDrawer) return;
       if (selectingMask) {
-        if (e.key === "Escape") setSelectingMask(false);
+        if (e.key === "Escape") setMaskTool(null);
         return;
       }
       const target = e.target as HTMLElement | null;
@@ -423,12 +442,12 @@ export function App() {
   };
 
   const changeMasks = (redactionMasks: RedactionMask[]) => {
-    setSelectingMask(false);
+    setMaskTool(null);
     setHistory(h => commitProjectEdit(h, p => ({ ...p, redactionMasks })));
   };
 
   const handleMobileTab = (pane: MobilePane) => {
-    if (pane !== "stage") setSelectingMask(false);
+    if (pane !== "stage") setMaskTool(null);
     setMobilePane(pane);
     if (pane === "stage") setInspectorTab("stage");
     if (pane === "zoom") setInspectorTab("zoom");
@@ -508,8 +527,11 @@ export function App() {
           wallpaperImg={wallpaperImg}
           selectedZoomId={selectedZoomId}
           selectingMask={selectingMask}
-          onAddMask={mask => changeMasks([...(project.redactionMasks ?? []), mask])}
-          onTogglePlay={() => { setSelectingMask(false); setIsPlaying((v) => !v); }}
+          movingMaskId={movingMaskId}
+          onAddMask={mask => changeMasks(movingMaskId
+            ? (project.redactionMasks ?? []).map(m => m.id === movingMaskId ? mask : m)
+            : [...(project.redactionMasks ?? []), mask])}
+          onTogglePlay={() => { setMaskTool(null); setIsPlaying((v) => !v); }}
           onSeek={(ms) => setPlayheadMs(clampPlayhead(project, ms))}
           onChangeRate={(rate) => setPlaybackRate(rate)}
           onSplit={handleSplit}
@@ -534,9 +556,16 @@ export function App() {
           selectedSegmentId={selectedSegmentId}
           mobileHidden={mobilePane === "timeline"}
           selectingMask={selectingMask}
-          onToggleMask={() => { setIsPlaying(false); setSelectingMask(active => !active); }}
+          playheadMs={playheadMs}
+          movingMaskId={movingMaskId}
+          onMaskPreview={(ms, moveId) => {
+            setIsPlaying(false);
+            setPlayheadMs(ms);
+            setMaskTool(moveId ? { moveId } : null);
+          }}
+          onToggleMask={() => { setIsPlaying(false); setMaskTool(active => active && !active.moveId ? null : {}); }}
           onMasksChange={changeMasks}
-          onChangeTab={tab => { setSelectingMask(false); setInspectorTab(tab); }}
+          onChangeTab={tab => { setMaskTool(null); setInspectorTab(tab); }}
           onUpdateStage={(patch) =>
             setHistory((h) => commitProjectEdit(h, (p) => updateStageStyle(p, patch)))
           }
@@ -655,6 +684,7 @@ export function App() {
           locale={locale}
           onClose={() => setShowCaptureModal(false)}
           onLoaded={handleLoadedCapture}
+          onApplyTelemetry={applyTelemetry}
         />
       )}
 

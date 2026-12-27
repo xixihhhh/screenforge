@@ -29,6 +29,9 @@ export interface RenderJobRecord {
   progress: number;
   outputPath: string | null;
   error: string | null;
+  encoder?: string;
+  encoderFallback?: string;
+  audioMastering?: string;
   filtergraph: string | null;
   cliCommand: string | null;
   createdAt: string;
@@ -117,6 +120,10 @@ export class ProjectStore {
     }
 
     db.run(SCHEMA_SQL);
+    const columns = db.exec("PRAGMA table_info(render_jobs)")[0]!.values;
+    for (const name of ["encoder", "encoder_fallback", "audio_mastering"]) {
+      if (!columns.some(column => column[1] === name)) db.run(`ALTER TABLE render_jobs ADD COLUMN ${name} TEXT`);
+    }
     const store = new ProjectStore(db, dbPath);
 
     if (options.seedDemoIfEmpty !== false && store.countProjects() === 0) {
@@ -261,8 +268,8 @@ export class ProjectStore {
       `
       INSERT INTO render_jobs (
         id, project_id, preset, fps, status, progress,
-        output_path, error, filtergraph, cli_command, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        output_path, error, filtergraph, cli_command, created_at, updated_at, encoder, encoder_fallback, audio_mastering
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       [
         job.id,
@@ -277,6 +284,7 @@ export class ProjectStore {
         job.cliCommand,
         job.createdAt,
         job.updatedAt,
+        job.encoder ?? null, job.encoderFallback ?? null, job.audioMastering ?? null,
       ],
     );
     this.flush();
@@ -285,7 +293,7 @@ export class ProjectStore {
 
   updateRenderJob(
     id: string,
-    patch: Partial<Pick<RenderJobRecord, "status" | "progress" | "outputPath" | "error" | "updatedAt">>,
+    patch: Partial<Pick<RenderJobRecord, "status" | "progress" | "outputPath" | "error" | "updatedAt" | "encoder" | "encoderFallback" | "audioMastering" | "filtergraph">>,
   ): RenderJobRecord | null {
     this.assertOpen();
     const existing = this.getRenderJob(id);
@@ -298,10 +306,12 @@ export class ProjectStore {
     this.db.run(
       `
       UPDATE render_jobs
-      SET status = ?, progress = ?, output_path = ?, error = ?, updated_at = ?
+      SET status = ?, progress = ?, output_path = ?, error = ?, updated_at = ?,
+          encoder = ?, encoder_fallback = ?, audio_mastering = ?, filtergraph = ?
       WHERE id = ?
       `,
-      [next.status, next.progress, next.outputPath, next.error, next.updatedAt, id],
+      [next.status, next.progress, next.outputPath, next.error, next.updatedAt,
+        next.encoder ?? null, next.encoderFallback ?? null, next.audioMastering ?? null, next.filtergraph, id],
     );
     this.flush();
     return next;
@@ -357,6 +367,9 @@ function rowToRenderJob(row: Record<string, unknown>): RenderJobRecord {
     progress: Number(row.progress),
     outputPath: row.output_path ? String(row.output_path) : null,
     error: row.error ? String(row.error) : null,
+    encoder: row.encoder ? String(row.encoder) : undefined,
+    encoderFallback: row.encoder_fallback ? String(row.encoder_fallback) : undefined,
+    audioMastering: row.audio_mastering ? String(row.audio_mastering) : undefined,
     filtergraph: row.filtergraph ? String(row.filtergraph) : null,
     cliCommand: row.cli_command ? String(row.cli_command) : null,
     createdAt: String(row.created_at),

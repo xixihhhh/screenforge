@@ -33,7 +33,7 @@ import {
 import { evaluateCameraTimeline } from "../engine/spring-camera.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
-import { buildFfmpegRenderPlan } from "../render/ffmpeg-plan.js";
+import { buildFfmpegRenderPlan, renderSettings } from "../render/ffmpeg-plan.js";
 import { renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -145,6 +145,8 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
         inputVideoPath: { type: "string" },
         outputPath: { type: "string" },
         useSyntheticInput: { type: "boolean" },
+        encoder: { type: "string", enum: ["auto", "software", "hardware"] },
+        audioMastering: { type: "string", enum: ["off", "podcast-16lufs", "clean-voice"] },
       },
     },
   },
@@ -162,6 +164,8 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
         preset: { type: "string", enum: ["1080p", "4k", "webm", "gif"] },
         fps: { type: "number" },
         useSyntheticInput: { type: "boolean" },
+        encoder: { type: "string", enum: ["auto", "software", "hardware"] },
+        audioMastering: { type: "string", enum: ["off", "podcast-16lufs", "clean-voice"] },
         dryRun: { type: "boolean" },
       },
       required: ["outputPath"],
@@ -300,6 +304,7 @@ export async function executeMcpTool(
       ) as RenderPreset;
       return buildFfmpegRenderPlan(project, {
         preset,
+        ...renderSettings(args.encoder, args.audioMastering),
         fps: typeof args.fps === "number" ? args.fps : undefined,
         inputVideoPath: typeof args.inputVideoPath === "string" ? args.inputVideoPath : undefined,
         outputPath: typeof args.outputPath === "string" ? args.outputPath : undefined,
@@ -320,6 +325,7 @@ export async function executeMcpTool(
       ) as RenderPreset;
       return await renderProjectWithFfmpeg(project, {
         preset,
+        ...renderSettings(args.encoder, args.audioMastering),
         fps: typeof args.fps === "number" ? args.fps : undefined,
         inputVideoPath: typeof args.inputVideoPath === "string" ? args.inputVideoPath : undefined,
         outputPath: args.outputPath,

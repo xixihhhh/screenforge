@@ -5,12 +5,12 @@
 
 import { safeCursorEvents } from "../engine/cursor-privacy.js";
 
-export const SCREENFORGE_VERSION = "0.3.0";
+export const SCREENFORGE_VERSION = "0.4.0";
 export const SCREENFORGE_SCHEMA_VERSION = "1.0" as const;
 
 export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:3";
 export type SpringPreset = "snappy" | "smooth" | "cinematic" | "mechanical";
-export type WindowFrameStyle = "macos" | "minimal" | "none";
+export type WindowFrameStyle = "macos" | "browser" | "phone" | "minimal" | "none";
 export type WallpaperPresetId =
   | "alpine-slate"
   | "warm-paper"
@@ -333,6 +333,8 @@ export interface RedactionMask {
   startMs?: number;
   endMs?: number;
   color?: string;
+  /** Extra opaque pixels on each edge, measured before scaling. */
+  paddingPx?: number;
 }
 
 export function validateRedactionMasks(raw: unknown): asserts raw is RedactionMask[] | undefined {
@@ -352,6 +354,9 @@ export function validateRedactionMasks(raw: unknown): asserts raw is RedactionMa
     }
     if (!Number.isFinite(startMs) || startMs < 0 || (endMs !== undefined && (!Number.isFinite(endMs) || endMs <= startMs))) {
       throw new Error(`${label} needs a valid source time range.`);
+    }
+    if (mask.paddingPx !== undefined && (!Number.isSafeInteger(mask.paddingPx) || mask.paddingPx < 0 || mask.paddingPx > 32768)) {
+      throw new Error(`${label} needs a whole-pixel margin from 0 to 32768.`);
     }
     if (color !== undefined && (typeof color !== "string" || !/^#[a-f0-9]{6}$/i.test(color))) {
       throw new Error(`${label} needs an opaque six-digit hex color.`);
@@ -674,8 +679,8 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
       durationMs,
     },
     stage,
-    redactionMasks: (input.redactionMasks ?? []).map(({ id, x, y, width, height, startMs, endMs, color }) => ({
-      id, x, y, width, height, startMs, endMs, color,
+    redactionMasks: (input.redactionMasks ?? []).map(({ id, x, y, width, height, startMs, endMs, color, paddingPx }) => ({
+      id, x, y, width, height, startMs, endMs, color, paddingPx,
     })),
     videoSegments,
     zoomClips,
