@@ -6,6 +6,8 @@
 
 用浏览器录制产品操作，编辑运镜、画中画、按键与字幕，在本机导出视频。
 
+**[免安装体验 15 秒遮罩对比，现场验证输入内容不会进入遥测日志](https://xixihhhh.github.io/screenforge/redaction-playground.html?lang=zh)**
+
 [![在线离线工作台](https://img.shields.io/badge/离线浏览器工作台-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/?lang=zh)
 [![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.4.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)

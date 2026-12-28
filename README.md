@@ -6,6 +6,8 @@
 
 Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions, and export on your own machine.
 
+**[Try it in 15 seconds — compare redaction frames and inspect zero-text telemetry](https://xixihhhh.github.io/screenforge/redaction-playground.html)** · No install
+
 [![Live Studio](https://img.shields.io/badge/Live%20Offline%20Studio-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/)
 [![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.4.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)

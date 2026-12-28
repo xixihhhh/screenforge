@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { build } from "vite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -16,6 +17,34 @@ const homepage = "https://xixihhhh.github.io/screenforge/";
 
 mkdirSync(assetsDir, { recursive: true });
 mkdirSync(apiDir, { recursive: true });
+
+// Ship a self-contained page. The same HTML entry works in Vite dev mode,
+// and the built copy also works when opened directly from disk.
+const demo = "redaction-playground";
+const web = join(rootDir, "web");
+const bundle = await build({
+  configFile: false, logLevel: "error",
+  build: {
+    target: "es2022", write: false,
+    lib: { entry: join(web, "src", demo + ".ts"), name: "screenforgeDemo", formats: ["iife"] },
+  },
+});
+const [chunk] = bundle[0].output;
+if (bundle[0].output.length !== 1 || chunk.type !== "chunk") throw new Error("Unexpected demo assets.");
+const demoHtml = readFileSync(join(web, demo + ".html"), "utf8")
+  .replaceAll("\r\n", "\n")
+  .replace("<head>", `<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; worker-src 'self'; form-action 'none'; base-uri 'none'" />`)
+  .replace(`<link rel="stylesheet" href="./src/styles/${demo}.css" />`,
+    () => `<style>\n${readFileSync(join(web, "src/styles", demo + ".css"), "utf8").replaceAll("\r\n", "\n")}</style>`)
+  .replace(`    <script type="module" src="./src/${demo}.ts"></script>\n`, "")
+  // Read inline fixtures before layout, then populate controls as the DOM becomes ready.
+  .replace("</head>", () => `  <script>document.addEventListener("DOMContentLoaded", () => {
+${chunk.code}
+    });</script>
+  </head>`);
+if (demoHtml.includes('"./src/')) throw new Error("Unbundled demo reference.");
+writeFileSync(join(docsDir, demo + ".html"), demoHtml);
 
 // Keep the embeddable, dependency-free ES module ready to self-host.
 const recorder = ts.transpileModule(readFileSync(join(rootDir, "src/telemetry/page-recorder.ts"), "utf8"), {
@@ -137,6 +166,7 @@ writeFileSync(join(docsDir, "manifest.webmanifest"), `${JSON.stringify(manifest,
 const precacheSet = new Set([
   "./",
   "./index.html",
+  "./redaction-playground.html",
   "./manifest.webmanifest",
   "./favicon.svg",
   "./api/health",
@@ -151,6 +181,7 @@ const precacheList = [...precacheSet].sort();
 const hash = createHash("sha256")
   .update(version)
   .update(indexHtml)
+  .update(demoHtml)
   .update(recorder)
   .update(precacheList.join("|"))
   .digest("hex")
@@ -192,19 +223,23 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
   const cachedResponse = (url) => caches.open(CACHE_NAME).then((cache) => cache.match(url));
 
-  // Navigation requests: serve cached app shell seamlessly when offline
+  // Keep the two documents separate even for language / campaign queries.
   if (request.mode === "navigate" && !url.pathname.includes("/api/")) {
+    const scope = self.registration.scope;
+    const key = url.pathname === new URL("./redaction-playground.html", scope).pathname
+      ? "./redaction-playground.html" : "./index.html";
+    const knownPage = url.pathname === new URL(scope).pathname || url.pathname === new URL(key, scope).pathname;
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res && res.ok) {
+          if (knownPage && res.ok && !res.redirected && res.headers.get("Content-Type")?.includes("text/html")) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
           }
           return res;
         })
         .catch(() =>
-          cachedResponse("./index.html").then(
+          cachedResponse(key).then(
             (cached) =>
               cached ||
               new Response("ScreenForge Offline", {
@@ -327,6 +362,11 @@ writeFileSync(
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
+  <url>
+    <loc>${homepage}redaction-playground.html</loc>
+    <lastmod>${today}</lastmod>
+    <priority>0.9</priority>
+  </url>
 </urlset>
 `,
   "utf8",
@@ -338,6 +378,7 @@ const llmsTxt = `# ScreenForge (v${version})
 > Local screen recording, timeline editing and frame-by-frame export for product walkthroughs.
 
 - Browser studio ${homepage}
+- Interactive source-mask comparison and zero-text event inspector ${homepage}redaction-playground.html
 - Source https://github.com/xixihhhh/screenforge
 - Release ${tgzUrl}
 - MIT license

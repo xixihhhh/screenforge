@@ -2,41 +2,166 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0C0E12" />
     <meta name="color-scheme" content="dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>ScreenForge — Open-Source Cross-Platform Screen Studio</title>
-    <meta
-      name="description"
-      content="Open-source cross-platform Screen Studio: multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K 60fps FFmpeg renderer. 100% local-first."
-    />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="ScreenForge — Open-Source Cross-Platform Screen Studio" />
-    <meta
-      property="og:description"
-      content="Multi-track product demo recorder, 2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K FFmpeg mastering."
-    />
-    <meta property="og:image" content="https://xixihhhh.github.io/screenforge/assets/social-preview.png" />
-    <meta property="og:url" content="https://xixihhhh.github.io/screenforge/" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ScreenForge — Open-Source Cross-Platform Screen Studio" />
-    <meta
-      name="twitter:description"
-      content="2nd-order spring-physics auto-zoom NLE timeline, auto silence cut, FCPXML v1.10 & 4K 60fps FFmpeg renderer."
-    />
-    <meta name="twitter:image" content="https://xixihhhh.github.io/screenforge/assets/social-preview.png" />
+    <title>ScreenForge — Screen recorder with source redaction | 开源录屏与防泄密遮罩</title>
+    <meta name="description" content="Edit screen recordings with spring zoom, source masks and zero-text telemetry. Try the 15-second privacy demo. 开源录屏剪辑，先遮罩再运镜，支持本地 -16 LUFS 播客母带和 4K 导出。" />
     <link rel="canonical" href="https://xixihhhh.github.io/screenforge/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ScreenForge" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:title" content="ScreenForge — Screen recorder with source redaction | 开源录屏与防泄密遮罩" />
+    <meta property="og:description" content="Edit screen recordings with spring zoom, source masks and zero-text telemetry. Try the 15-second privacy demo. 开源录屏剪辑，先遮罩再运镜，支持本地 -16 LUFS 播客母带和 4K 导出。" />
+    <meta property="og:url" content="https://xixihhhh.github.io/screenforge/" />
+    <meta property="og:image" content="https://xixihhhh.github.io/screenforge/assets/social-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="ScreenForge preview, timeline and camera controls" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="ScreenForge — Screen recorder with source redaction | 开源录屏与防泄密遮罩" />
+    <meta name="twitter:description" content="Edit screen recordings with spring zoom, source masks and zero-text telemetry. Try the 15-second privacy demo. 开源录屏剪辑，先遮罩再运镜，支持本地 -16 LUFS 播客母带和 4K 导出。" />
+    <meta name="twitter:image" content="https://xixihhhh.github.io/screenforge/assets/social-preview.png" />
+    <meta name="twitter:image:alt" content="ScreenForge preview, timeline and camera controls" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" href="./assets/icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "ScreenForge",
+        "url": "https://xixihhhh.github.io/screenforge/",
+        "description": "Edit screen recordings with spring zoom, source masks and zero-text telemetry. Try the 15-second privacy demo. 开源录屏剪辑，先遮罩再运镜，支持本地 -16 LUFS 播客母带和 4K 导出。",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web, macOS, Windows, Linux",
+        "inLanguage": [
+          "en",
+          "zh-CN"
+        ],
+        "image": "https://xixihhhh.github.io/screenforge/assets/social-preview.png",
+        "license": "https://github.com/xixihhhh/screenforge/blob/main/LICENSE",
+        "downloadUrl": "https://github.com/xixihhhh/screenforge/releases",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does a mask change my original recording?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. It covers the rendered screen layer only. Keep original files and source-linked projects private. Check audio, camera video, captions and any secrets that move outside the rectangle."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need to install ScreenForge to test privacy?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The playground compares locally rendered sample frames and displays filtered events in your browser. Use fictional test data."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "遮罩会改写原始录像吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不会。遮罩只覆盖渲染后的屏幕图层。请妥善保管原片和引用原片的工程，另查声音、摄像头、字幕和移出选区的敏感信息。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "体验隐私功能需要安装软件吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不需要。互动页使用本地渲染的示例帧，在浏览器内实时显示过滤后的事件。请用虚构数据测试。"
+            }
+          }
+        ]
+      }
+    </script>
+    <style>
+      /* The studio owns a fixed viewport. Keep the overview independently scrollable
+         when scripting is unavailable, with no document reflow on React mount. */
+      .overview { position: fixed; inset: 0; overflow: auto; background: #0C0E12; color: #ccd5e2;
+        font: 16px/1.65 system-ui, sans-serif; padding: clamp(20px, 5vw, 68px) max(5vw, (100vw - 1100px) / 2); }
+      .overview h1, .overview h2, .overview dt { color: #f4f7fb; line-height: 1.24; }
+      .overview h1 { font-size: clamp(38px, 6vw, 64px); letter-spacing: -.04em; margin: 0 0 12px; }
+      .overview a { color: #ffad91; text-underline-offset: .2em; }
+      .overview nav { display: flex; flex-wrap: wrap; gap: 8px 32px; padding-bottom: 24px; border-bottom: 1px solid #374152; }
+      .overview section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 5vw; }
+      .overview article { min-width: 0; overflow-wrap: anywhere; }
+      .overview dt { font-weight: 650; margin: 22px 0 6px; }
+      .overview dd { margin: 0; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="root">
+      <main class="overview">
+        <h1>ScreenForge</h1>
+        <nav>
+          <a href="./redaction-playground.html">Try redaction and zero-text telemetry in 15 seconds</a>
+          <a href="./redaction-playground.html?lang=zh" lang="zh-CN">15 秒体验遮罩对比与零文本遥测</a>
+        </nav>
+        <section>
+          <article>
+            <h2>Record a walkthrough. Mask the details before the camera moves.</h2>
+            <p>Enable JavaScript for the interactive demo and studio. Without it you can read this guide or browse the <a href="https://github.com/xixihhhh/screenforge#readme">setup instructions</a>.</p>
+            <dl>
+              <dt>Start with your screen</dt>
+              <dd>Record a browser tab with permission or import MP4 or WebM. Follow a click with a spring camera, trim pauses on the timeline and layer webcam video, shortcuts and captions. Save the project and keep the original media for relinking.</dd>
+              <dt>Mask before zoom and blur</dt>
+              <dd>Draw an opaque rectangle around a token or an email address on the source screen. ScreenForge covers those pixels before the camera crops the frame and samples motion trails. Set the time range, add a margin and check the first and last frames.</dd>
+              <dt>Keep typed text out of telemetry</dt>
+              <dd>The opt-in page recorder keeps normalized click positions, wheel movement and supported shortcuts. It ignores editable fields, passwords, plain typing and input method composition. Check the actual screen and audio separately.</dd>
+              <dt>Master on your own computer</dt>
+              <dd>Preview a WebM in a compatible browser. For an MP4 up to 4K at 60 fps, run local Studio with FFmpeg. Podcast mastering targets -16 LUFS. If VideoToolbox, NVENC or VAAPI fails the H.264 test or the encode, the renderer retries with libx264.</dd>
+            </dl>
+            <h2>Frequently asked questions</h2>
+            <dl>
+              <dt>Does a mask change my original recording?</dt>
+              <dd>No. It covers the rendered screen layer only. Keep original files and source-linked projects private. Check audio, camera video, captions and any secrets that move outside the rectangle.</dd>
+              <dt>Do I need to install ScreenForge to test privacy?</dt>
+              <dd>No. The playground compares locally rendered sample frames and displays filtered events in your browser. Use fictional test data.</dd>
+            </dl>
+          </article>
+          <article lang="zh-CN">
+            <h2>录制产品演示，在运镜前遮住敏感信息。</h2>
+            <p>互动演示和工作台需要 JavaScript。未启用时仍可阅读本页，或查看<a href="https://github.com/xixihhhh/screenforge/blob/main/README.zh-CN.md">中文安装指南</a>。</p>
+            <dl>
+              <dt>从录屏开始</dt>
+              <dd>授权录制浏览器标签页，或导入 MP4、WebM。弹簧运镜跟随点击位置，在时间线上剪去停顿，叠加摄像头画中画、快捷键和字幕。保存工程时请同时保留原始素材。</dd>
+              <dt>先遮罩，再缩放</dt>
+              <dd>在源画面上框选令牌或邮箱，设置生效时间并留出余量。ScreenForge 先覆盖源像素，再裁切、放大和采样运动拖影。导出前请逐帧检查遮罩起止位置。</dd>
+              <dt>零文本遥测</dt>
+              <dd>经授权的网页记录器只保留归一化点击坐标、滚轮变化和受支持的快捷键。普通打字、中文输入法组合、密码和可编辑区域都会被排除。画面和声音仍要单独检查。</dd>
+              <dt>本地制作母带</dt>
+              <dd>浏览器可导出 WebM 预览。在本地工作台用 FFmpeg 可输出最高 4K 60 帧的 MP4，播客母带目标为 -16 LUFS。VideoToolbox、NVENC 或 VAAPI 试编码或实际编码失败时，会回退到 libx264。</dd>
+            </dl>
+            <h2>常见问题</h2>
+            <dl>
+              <dt>遮罩会改写原始录像吗？</dt>
+              <dd>不会。遮罩只覆盖渲染后的屏幕图层。请妥善保管原片和引用原片的工程，另查声音、摄像头、字幕和移出选区的敏感信息。</dd>
+              <dt>体验隐私功能需要安装软件吗？</dt>
+              <dd>不需要。互动页使用本地渲染的示例帧，在浏览器内实时显示过滤后的事件。请用虚构数据测试。</dd>
+            </dl>
+          </article>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10151e" />
+    <meta name="color-scheme" content="dark" />
+    <title>Redaction playground and zero-text telemetry | ScreenForge</title>
+    <meta name="description" content="Compare rendered frames before and after a source mask. Type a sample and inspect the event log. 拖动查看遮罩效果，现场验证中文和密码不会进入事件日志。" />
+    <link rel="canonical" href="https://xixihhhh.github.io/screenforge/redaction-playground.html" />
+    <meta property="og:site_name" content="ScreenForge" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Redaction playground and zero-text telemetry | ScreenForge" />
+    <meta property="og:description" content="Compare rendered frames before and after a source mask. Type a sample and inspect the event log. 拖动查看遮罩效果，现场验证中文和密码不会进入事件日志。" />
+    <meta property="og:url" content="https://xixihhhh.github.io/screenforge/redaction-playground.html" />
+    <meta property="og:image" content="https://xixihhhh.github.io/screenforge/assets/social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='0' y='0' width='32' height='32' rx='7' fill='%23f45138'/%3E%3Cpath d='M7 9h18v12H7zM12 25h8' stroke='white' fill='none' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./src/styles/redaction-playground.css" />
+  </head>
+  <body>
+    <header>
+      <strong class="brand"><span aria-hidden="true">SF</span>ScreenForge</strong>
+      <nav>
+        <a id="studio" href="./" data-zh="打开工作台">Open Studio</a>
+        <button id="language" type="button" aria-label="Switch language / 切换语言">中文</button>
+      </nav>
+    </header>
+    <main>
+      <h1 data-zh="录屏遮罩与零文本遥测">Redaction playground</h1>
+      <p class="lead" data-zh="15 秒就能试完。拖动分界线，再输入一段虚构文字查看日志。无需安装或上传。">Drag the divider, then type a sample below. Both tests run locally in 15 seconds, with no install or upload.</p>
+      <noscript>
+        <p>Enable JavaScript to drag the divider and inspect local events. The source mask left 0 changed pixels in 72 frame pairs.</p>
+        <p lang="zh-CN">启用 JavaScript 后可以拖动对比并查看本机事件。72 对测试帧经源图层遮罩后没有差异像素。</p>
+      </noscript>
+      <section aria-labelledby="compare-title">
+        <div class="toolbar">
+          <h2 id="compare-title" data-zh="遮罩能挡住拖影吗？">Does the mask catch the trail?</h2>
+          <div class="switch" role="group" aria-labelledby="compare-title">
+            <button id="still" type="button" aria-pressed="true" data-zh="静态帧">Still frame</button>
+            <button id="motion" type="button" aria-pressed="false" data-zh="2.2× 缩放运动模糊">2.2× zoom + motion blur</button>
+          </div>
+        </div>
+        <div class="comparison">
+          <figure>
+            <div id="stage">
+              <img id="source-mask" width="960" height="540" alt="" />
+              <img id="before" width="960" height="540" alt="" />
+              <span class="divider" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="38" height="38">
+                  <path d="m12 11-5 5 5 5m8-10 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <input id="split" type="range" min="0" max="100" value="43" aria-describedby="frame-note" />
+            </div>
+            <figcaption>
+              <div class="switch" role="group" aria-labelledby="left-label">
+                <span id="left-label" class="sr-only" data-zh="左侧画面">Left image</span>
+                <button id="raw" aria-pressed="true" type="button" data-zh="原图">Original</button>
+                <button id="late" aria-pressed="false" type="button" data-zh="后期遮罩">Late cover</button>
+              </div>
+              <span class="mask-label" data-zh="源图层遮罩">Source mask</span>
+            </figcaption>
+          </figure>
+          <aside>
+            <h3 data-zh="放大查看邮箱左边缘">Email edge, magnified</h3>
+            <div class="details">
+              <div>
+                <div class="closeup"><img id="left-edge" alt="" /></div>
+                <p id="left-title"></p>
+                <b id="left-count"></b>
+              </div>
+              <div>
+                <div class="closeup"><img id="right-edge" alt="" /></div>
+                <p data-zh="源图层遮罩">Source mask</p>
+                <b id="right-count"></b>
+              </div>
+            </div>
+            <p id="frame-note" aria-live="polite"></p>
+            <details>
+              <summary>
+                <span data-zh="Wave 4 复测 · 泄露像素">Wave 4 retest · leaked pixels</span>
+                <strong>0 / 10,616,832</strong>
+              </summary>
+              <p data-zh="两份素材仅虚构邮箱与令牌不同。用 ScreenForge 在 72 个运动方向各渲染一对 512 × 288 帧。加源图层遮罩后逐像素对比，差异为零。上方数字来自单独的 960 × 540 对照帧。">Only the sample email and token differ between inputs. ScreenForge rendered 72 pairs at 512 × 288 in different directions. With source masks, every pixel matched. The counts above compare a separate 960 × 540 pair.</p>
+              <p id="control"></p>
+              <a href="https://github.com/xixihhhh/screenforge/blob/main/scripts/render-redaction-proof.mjs" data-zh="查看渲染和逐像素比对脚本">See the renderer and pixel test</a>
+            </details>
+          </aside>
+        </div>
+      </section>
+
+      <section aria-labelledby="events-title">
+        <h2 id="events-title" data-zh="哪些操作会写入日志？">What makes it into the log?</h2>
+        <p data-zh="只用虚构信息。普通打字、中文输入法组合和密码框里的按键都会被过滤。">Use made-up values only. Plain typing, Chinese IME composition and keys in password fields are filtered out.</p>
+        <div class="telemetry">
+          <form id="input-test" autocomplete="off">
+            <label>
+              <span data-zh="英文或中文输入法">Text or Chinese IME</span>
+              <input id="sample-text" type="text" autocomplete="off" spellcheck="false" placeholder="Hello, 你好" />
+            </label>
+            <label>
+              <span data-zh="虚构密码">Dummy password</span>
+              <input id="sample-password" type="password" autocomplete="new-password" placeholder="••••••••" />
+            </label>
+            <button type="button" id="pad">
+              <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" /><path d="M12 1v7m0 8v7M1 12h7m8 0h7" />
+              </svg>
+              <span data-zh="先点这里，再滚动滚轮或按下">Click here, then scroll or press</span>
+              <kbd>Ctrl + Shift + K</kbd>
+            </button>
+          </form>
+          <div class="console">
+            <div>
+              <h3 data-zh="实时遥测 JSON">Live telemetry JSON</h3>
+              <button type="button" id="clear" data-zh="全部清空">Clear all</button>
+            </div>
+            <pre tabindex="0" id="log" role="log" aria-live="polite">[]</pre>
+            <small data-zh="最近 8 条事件只保留在当前页内存中。">Last 8 events, in page memory only.</small>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <p data-zh="遮罩只保护渲染后的屏幕图层。分享前请另查原始录像、声音、摄像头和字幕。">Masks cover only the rendered screen. Review your original, audio, camera and captions before sharing.</p>
+      <a href="https://github.com/xixihhhh/screenforge/blob/main/src/engine/cursor-privacy.ts" data-zh="查看事件过滤源码">Inspect the event filter</a>
+    </footer>
+    <script type="module" src="./src/redaction-playground.ts"></script>
+  </body>
+</html>

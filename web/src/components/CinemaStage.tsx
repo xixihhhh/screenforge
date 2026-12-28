@@ -108,10 +108,6 @@ export function CinemaStage({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (canvas.width !== previewDim.width || canvas.height !== previewDim.height) {
-      canvas.width = previewDim.width;
-      canvas.height = previewDim.height;
-    }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -161,6 +157,8 @@ export function CinemaStage({
         >
           <canvas
             ref={canvasRef}
+            width={previewDim.width}
+            height={previewDim.height}
             className="stage-canvas"
             data-testid="cinema-stage-canvas"
             onClick={handleCanvasClick}

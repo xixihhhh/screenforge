@@ -1,0 +1,15 @@
+{
+  "pairs": 72,
+  "width": 512,
+  "height": 288,
+  "changed": 0,
+  "control": 512122,
+  "frames": {
+    "still-raw": 9472,
+    "still-late": 0,
+    "still-masked": 0,
+    "motion-raw": 19598,
+    "motion-late": 1056,
+    "motion-masked": 0
+  }
+}

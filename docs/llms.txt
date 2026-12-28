@@ -3,6 +3,7 @@
 > Local screen recording, timeline editing and frame-by-frame export for product walkthroughs.
 
 - Browser studio https://xixihhhh.github.io/screenforge/
+- Interactive source-mask comparison and zero-text event inspector https://xixihhhh.github.io/screenforge/redaction-playground.html
 - Source https://github.com/xixihhhh/screenforge
 - Release https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz
 - MIT license

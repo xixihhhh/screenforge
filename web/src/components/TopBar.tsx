@@ -42,13 +42,17 @@ export function TopBar({
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <div className="brand-mark">
+        <div className="brand-mark" title={t.brandSubtitle}>
           <span className="brand-icon" aria-hidden="true">
             SF
           </span>
           <span className="brand-title">ScreenForge</span>
-          <span className="brand-tag">{t.brandSubtitle}</span>
         </div>
+
+        <a className="redaction-link" href={`./redaction-playground.html?lang=${locale}`} target="_blank" rel="noopener"
+          aria-label={locale === "zh" ? "遮罩演示与零文本遥测，在新标签页打开" : "Mask demo and zero-text telemetry in a new tab"}>
+          {locale === "zh" ? "遮罩演示" : "Mask demo"}
+        </a>
 
         {isLocalStudio && projects.length > 0 ? (
           <div className="hide-mobile" style={{ display: "flex", alignItems: "center", gap: 6 }}>

@@ -1,17 +1,18 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-815c9206) */
-const CACHE_NAME = "screenforge-pwa-v0.4.0-815c9206";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-ab3ff339) */
+const CACHE_NAME = "screenforge-pwa-v0.4.0-ab3ff339";
 const PRECACHE_URLS = [
   "./",
   "./api/health",
-  "./assets/browser-media-CO6sw6p2.js",
+  "./assets/browser-media-BsW1ynk6.js",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
-  "./assets/index-DyGNPglP.js",
-  "./assets/index-saT7J_UW.css",
+  "./assets/index-BIjsj7ed.js",
+  "./assets/index-DyjBUFg6.css",
   "./favicon.svg",
   "./index.html",
   "./manifest.webmanifest",
-  "./page-recorder.js"
+  "./page-recorder.js",
+  "./redaction-playground.html"
 ];
 
 self.addEventListener("install", (event) => {
@@ -44,19 +45,23 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
   const cachedResponse = (url) => caches.open(CACHE_NAME).then((cache) => cache.match(url));
 
-  // Navigation requests: serve cached app shell seamlessly when offline
+  // Keep the two documents separate even for language / campaign queries.
   if (request.mode === "navigate" && !url.pathname.includes("/api/")) {
+    const scope = self.registration.scope;
+    const key = url.pathname === new URL("./redaction-playground.html", scope).pathname
+      ? "./redaction-playground.html" : "./index.html";
+    const knownPage = url.pathname === new URL(scope).pathname || url.pathname === new URL(key, scope).pathname;
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res && res.ok) {
+          if (knownPage && res.ok && !res.redirected && res.headers.get("Content-Type")?.includes("text/html")) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
           }
           return res;
         })
         .catch(() =>
-          cachedResponse("./index.html").then(
+          cachedResponse(key).then(
             (cached) =>
               cached ||
               new Response("ScreenForge Offline", {
