@@ -1,5 +1,5 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-d3596800) */
-const CACHE_NAME = "screenforge-pwa-v0.4.0-d3596800";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-sw2-d3596800) */
+const CACHE_NAME = "screenforge-pwa-v0.4.0-sw2-d3596800";
 const PRECACHE_URLS = [
   "./",
   "./api/health",
@@ -15,13 +15,24 @@ const PRECACHE_URLS = [
   "./redaction-playground.html"
 ];
 
+// An upgrade can arrive before the previous HTTP cache entries expire.
+async function precache() {
+  const entries = await Promise.all(PRECACHE_URLS.map(async (path) => {
+    const url = new URL(path, self.registration.scope);
+    const response = await fetch(new Request(url, { cache: "reload" }));
+    const isPage = path === "./" || path.endsWith(".html");
+    if (response.status !== 200 || response.redirected ||
+        (isPage && !response.headers.get("Content-Type")?.includes("text/html"))) {
+      throw new Error("Cannot precache " + path);
+    }
+    return [path, response];
+  }));
+  const cache = await caches.open(CACHE_NAME);
+  await Promise.all(entries.map(([path, response]) => cache.put(path, response)));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -52,11 +63,10 @@ self.addEventListener("fetch", (event) => {
       ? "./redaction-playground.html" : "./index.html";
     const knownPage = url.pathname === new URL(scope).pathname || url.pathname === new URL(key, scope).pathname;
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (knownPage && res.ok && !res.redirected && res.headers.get("Content-Type")?.includes("text/html")) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
+      fetch(request, { cache: "reload" })
+        .then(async (res) => {
+          if (knownPage && res.status === 200 && !res.redirected && res.headers.get("Content-Type")?.includes("text/html")) {
+            await caches.open(CACHE_NAME).then((cache) => cache.put(key, res.clone())).catch(() => {});
           }
           return res;
         })
@@ -97,7 +107,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     cachedResponse(request).then((cached) => {
       if (cached) return cached;
-      return fetch(request)
+      return fetch(request, { cache: "reload" })
         .then((res) => {
           if (res && res.ok && res.type === "basic") {
             const copy = res.clone();
