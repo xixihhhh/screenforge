@@ -38,10 +38,11 @@ const demoHtml = readFileSync(join(web, demo + ".html"), "utf8")
   .replace(`<link rel="stylesheet" href="./src/styles/${demo}.css" />`,
     () => `<style>\n${readFileSync(join(web, "src/styles", demo + ".css"), "utf8").replaceAll("\r\n", "\n")}</style>`)
   .replace(`    <script type="module" src="./src/${demo}.ts"></script>\n`, "")
-  // Read inline fixtures before layout, then populate controls as the DOM becomes ready.
-  .replace("</head>", () => `  <script>document.addEventListener("DOMContentLoaded", () => {
+  // Defer the inline module until parsing finishes. Paint the localized
+  // controls and measured values together even when HTML arrives in chunks.
+  .replace("</head>", () => `  <script type="module" blocking="render">
 ${chunk.code}
-    });</script>
+  </script>
   </head>`);
 if (demoHtml.includes('"./src/')) throw new Error("Unbundled demo reference.");
 writeFileSync(join(docsDir, demo + ".html"), demoHtml);

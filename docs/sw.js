@@ -1,5 +1,5 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-ab3ff339) */
-const CACHE_NAME = "screenforge-pwa-v0.4.0-ab3ff339";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-d3596800) */
+const CACHE_NAME = "screenforge-pwa-v0.4.0-d3596800";
 const PRECACHE_URLS = [
   "./",
   "./api/health",

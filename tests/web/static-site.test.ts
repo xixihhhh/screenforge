@@ -34,6 +34,7 @@ it("links the standalone demo from both guides and precaches it separately", () 
   }
   expect(read("docs/sw.js")).toContain("./" + demo);
   const html = read("docs/" + demo);
+  expect(html.split("</head>")[0]).toContain('<script type="module" blocking="render">');
   expect(html).toContain('type="range"');
   expect(html).toContain("serviceWorker");
   expect(html).not.toMatch(/<script[^>]+src=|<link rel="stylesheet"|["']\.\/src\//);
