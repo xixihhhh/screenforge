@@ -17,7 +17,7 @@ function worker() {
   };
   const fetch = vi.fn(async (request: Request, init?: RequestInit) => {
     // The previous max-age=600 response is still fresh in the HTTP cache.
-    const fresh = (init?.cache ?? request.cache) === "reload";
+    const fresh = request.mode === "navigate" ? init?.cache === "reload" : request.cache === "no-store";
     const response = new Response(fresh ? request.url : "", { headers: { "Content-Type": "text/html" } });
     Object.defineProperty(response, "url", { value: request.url });
     return response;
@@ -46,7 +46,7 @@ it("reloads all HTML on upgrade and keeps the navigation handler from restoring 
   const { lifecycle, entries, names, previous, listeners } = worker();
   await lifecycle("install");
   await lifecycle("activate");
-  expect([...names]).toEqual(["sibling-pwa-v1", "other-" + previous, expect.stringMatching(/^screenforge-pwa-.*-sw2-/)]);
+  expect([...names]).toEqual(["sibling-pwa-v1", "other-" + previous, expect.stringMatching(/^screenforge-pwa-.*-sw3-/)]);
   expect(names.has(previous)).toBe(false);
   for (const path of ["./", "./index.html", demo]) {
     expect(entries.get(path)).toBe(new URL(path, scope).href);

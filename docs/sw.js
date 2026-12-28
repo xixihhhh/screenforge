@@ -1,5 +1,5 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-sw2-d3596800) */
-const CACHE_NAME = "screenforge-pwa-v0.4.0-sw2-d3596800";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.4.0-sw3-d3596800) */
+const CACHE_NAME = "screenforge-pwa-v0.4.0-sw3-d3596800";
 const PRECACHE_URLS = [
   "./",
   "./api/health",
@@ -15,11 +15,11 @@ const PRECACHE_URLS = [
   "./redaction-playground.html"
 ];
 
-// An upgrade can arrive before the previous HTTP cache entries expire.
+// Bypass stale HTTP entries without replacing them if installation fails.
 async function precache() {
   const entries = await Promise.all(PRECACHE_URLS.map(async (path) => {
     const url = new URL(path, self.registration.scope);
-    const response = await fetch(new Request(url, { cache: "reload" }));
+    const response = await fetch(new Request(url, { cache: "no-store" }));
     const isPage = path === "./" || path.endsWith(".html");
     if (response.status !== 200 || response.redirected ||
         (isPage && !response.headers.get("Content-Type")?.includes("text/html"))) {

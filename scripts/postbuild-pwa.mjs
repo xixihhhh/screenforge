@@ -188,17 +188,17 @@ const hash = createHash("sha256")
   .digest("hex")
   .slice(0, 8);
 
-const cacheName = `screenforge-pwa-v${version}-sw2-${hash}`;
+const cacheName = `screenforge-pwa-v${version}-sw3-${hash}`;
 
 const swCode = `/* ScreenForge Offline-First Service Worker (${cacheName}) */
 const CACHE_NAME = ${JSON.stringify(cacheName)};
 const PRECACHE_URLS = ${JSON.stringify(precacheList, null, 2)};
 
-// An upgrade can arrive before the previous HTTP cache entries expire.
+// Bypass stale HTTP entries without replacing them if installation fails.
 async function precache() {
   const entries = await Promise.all(PRECACHE_URLS.map(async (path) => {
     const url = new URL(path, self.registration.scope);
-    const response = await fetch(new Request(url, { cache: "reload" }));
+    const response = await fetch(new Request(url, { cache: "no-store" }));
     const isPage = path === "./" || path.endsWith(".html");
     if (response.status !== 200 || response.redirected ||
         (isPage && !response.headers.get("Content-Type")?.includes("text/html"))) {
