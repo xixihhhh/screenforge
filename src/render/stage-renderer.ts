@@ -2,19 +2,26 @@
  * 60fps Cinema Mastering Stage Canvas2D Compositor.
  *
  * Shared by Studio preview, browser WebM and local FFmpeg export.
- * 1. Curated editorial studio wallpapers (7 built-in + custom uploaded image)
- * 2. Browser, macOS, phone and minimal window frames + adjustable padding, radius & drop shadow
- * 3. Real 2nd-order spring camera viewport crop (`frame.viewport`, zero black-edge leaks)
- * 4. Subtle velocity-coupled directional motion blur trails
- * 5. Smooth cursor + animated vermilion click ripple rings
- * 6. Configurable Webcam PiP (circle / squircle / rounded + auto-shrink on zoom)
- * 7. Crisp floating warm-amber Keystroke HUD pills (`⌘ K`, `⇧ ⌘ P`)
- * 8. Synchronized subtitle captions
+ * 1. Curated editorial studio wallpapers (11 built-in gradient/solid + custom uploaded image)
+ * 2. Device Bezels (`none` / `macos-window` / `browser-chrome` / `phone-frame` + legacy aliases)
+ * 3. Velocity-driven 3D perspective tilt + directional specular edge highlight
+ * 4. Real 2nd-order spring camera viewport crop (`frame.viewport`, zero black-edge leaks)
+ * 5. Subtle velocity-coupled directional motion blur trails
+ * 6. Smooth cursor + animated vermilion click ripple rings
+ * 7. Configurable Webcam PiP (circle / squircle / rounded + auto-shrink on zoom)
+ * 8. Smooth fade-in/out tactile Keystroke HUD capsules (`⌘K`, `⇧⌘P`, `↵`)
+ * 9. Synchronized subtitle captions
  */
-import type { CameraFrameState } from "../engine/spring-camera.js";
+import {
+  type CameraFrameState,
+  evaluateKeystrokeEnvelope,
+  projectTilt3DPoint,
+} from "../engine/spring-camera.js";
 import {
   type ScreenForgeProject,
   type RedactionMask,
+  defaultKeystrokeHudConfig,
+  resolveDeviceBezel,
   validateRedactionMasks,
   WALLPAPER_PRESETS,
   clamp,
@@ -36,9 +43,16 @@ function sourceSize(source?: VideoSource | null) {
 // never modified. Every sample (main and both trails) reads the same opaque
 // result, avoiding edge leaks from filtering or a trail's shifted viewport.
 const sourceSurfaces = new WeakMap<CanvasRenderingContext2D, CanvasRenderingContext2D>();
+const cardSurfaces = new WeakMap<CanvasRenderingContext2D, CanvasRenderingContext2D>();
 
-function sourceSurface(ctx: CanvasRenderingContext2D, width: number, height: number) {
-  const existing = sourceSurfaces.get(ctx);
+function getReusableSurface(
+  cache: WeakMap<CanvasRenderingContext2D, CanvasRenderingContext2D>,
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  errorMsg: string,
+) {
+  const existing = cache.get(ctx);
   if (existing && existing.canvas.width === width && existing.canvas.height === height) return existing;
   // Browser canvas, or the caller's compatible native Canvas2D implementation.
   const canvas = ctx.canvas.ownerDocument
@@ -47,9 +61,17 @@ function sourceSurface(ctx: CanvasRenderingContext2D, width: number, height: num
   canvas.width = width;
   canvas.height = height;
   const surface = canvas.getContext("2d");
-  if (!surface) throw new Error("Cannot prepare the masked frame. Rendering stopped.");
-  sourceSurfaces.set(ctx, surface);
+  if (!surface) throw new Error(errorMsg);
+  cache.set(ctx, surface);
   return surface;
+}
+
+function sourceSurface(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  return getReusableSurface(sourceSurfaces, ctx, width, height, "Cannot prepare the masked frame. Rendering stopped.");
+}
+
+function cardSurface(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  return getReusableSurface(cardSurfaces, ctx, width, height, "Cannot prepare the 3D perspective stage surface.");
 }
 
 /** Outward rounding covers every pixel touched by a fractional selection. */
@@ -168,8 +190,8 @@ export function computeStageLayout(
   const availH = canvasHeight * (1 - padFrac * 2);
 
   const srcAspect = Math.max(0.25, project.source.width / Math.max(1, project.source.height));
-  const style = project.stage.windowFrame;
-  if (style === "phone") {
+  const bezel = resolveDeviceBezel(project.stage.windowFrame);
+  if (bezel === "phone-frame") {
     // Fit the entire source between the camera and home bar. In particular,
     // a landscape recording is never stretched or silently cropped to portrait.
     const frameW = Math.min(availW, availH * 9 / 16);
@@ -185,8 +207,11 @@ export function computeStageLayout(
   // Keep layout in floating-point stage coordinates. Rounding here would
   // move the mask and pointer relative to the title bar at 4K.
   const unit = Math.min(canvasWidth, canvasHeight);
-  const titleBarH = Math.min(availW / 6, availH * srcAspect / (6 + srcAspect),
-    unit * (style === "macos" ? 0.036 : style === "browser" ? 0.052 : style === "minimal" ? 0.012 : 0));
+  const titleBarH = Math.min(
+    availW / 6,
+    availH * srcAspect / (6 + srcAspect),
+    unit * (bezel === "macos-window" ? 0.036 : bezel === "browser-chrome" ? 0.052 : bezel === "minimal" ? 0.012 : 0),
+  );
 
   // Fit source content inside available padded region keeping natural aspect ratio
   let contentW = availW;
@@ -486,64 +511,101 @@ function drawWebcamPip(
 
 function drawKeystrokeHud(
   ctx: CanvasRenderingContext2D,
+  project: ScreenForgeProject,
   frame: CameraFrameState,
   width: number,
   height: number,
 ): void {
-  if (frame.activeKeystrokes.length === 0) return;
+  const hud = project.stage.keystrokeHud ?? defaultKeystrokeHudConfig();
+  if (!hud.enabled || frame.activeKeystrokes.length === 0) return;
   const clip = frame.activeKeystrokes[frame.activeKeystrokes.length - 1]!;
+  const envelope = evaluateKeystrokeEnvelope(clip, frame.sourceMs, hud.fadeMs);
+  if (!envelope.visible || envelope.opacity <= 0.005) return;
+
   const keys = clip.keys.length > 0 ? clip.keys : [clip.label];
 
   const fontSize = Math.max(13, Math.round(height * 0.028));
-  const keyH = Math.round(fontSize * 1.65);
-  const padX = Math.round(fontSize * 0.65);
-  const gap = Math.round(fontSize * 0.4);
+  const keyH = Math.round(fontSize * 1.68);
+  const padX = Math.round(fontSize * 0.68);
+  const gap = Math.round(fontSize * 0.42);
 
   ctx.save();
   ctx.font = `700 ${fontSize}px 'JetBrains Mono', 'SF Mono', monospace`;
   const keyWidths = keys.map((k) => Math.max(keyH, Math.ceil(ctx.measureText(k).width + padX * 1.4)));
   const keysTotalW = keyWidths.reduce((a, b) => a + b, 0) + gap * Math.max(0, keys.length - 1);
 
-  const hasSubLabel = Boolean(clip.label && clip.label !== keys.join(" "));
+  const hasSubLabel = Boolean(clip.label && clip.label !== keys.join(" ") && clip.label !== keys.join(""));
   const subFontSize = Math.max(11, Math.round(fontSize * 0.72));
   ctx.font = `500 ${subFontSize}px Inter, -apple-system, sans-serif`;
   const subW = hasSubLabel ? Math.ceil(ctx.measureText(clip.label).width + padX * 1.4) : 0;
 
   const pillW = keysTotalW + subW + padX * 2;
-  const pillH = keyH + Math.round(fontSize * 0.72);
+  const pillH = keyH + Math.round(fontSize * 0.74);
   const margin = Math.max(16, Math.round(height * 0.04));
+  const position = clip.position ?? hud.position;
 
   let x = (width - pillW) / 2;
   let y = height - pillH - margin - (frame.activeCaption ? Math.round(height * 0.072) : 0);
-  if (clip.position === "bottom-left") {
+  if (position === "bottom-left") {
     x = margin;
-  } else if (clip.position === "bottom-right") {
+  } else if (position === "bottom-right") {
     x = width - pillW - margin;
-  } else if (clip.position === "top-center") {
+  } else if (position === "top-center") {
     y = margin;
   }
 
-  ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 6;
-  roundRectPath(ctx, x, y, pillW, pillH, 12);
-  ctx.fillStyle = "rgba(15, 18, 25, 0.92)";
+  // Smooth fade-in/out opacity, gentle vertical float, and subtle micro-scale around pill center
+  const liftPx = envelope.offsetYNorm * Math.max(4, Math.round(height * 0.015));
+  const centerX = x + pillW / 2;
+  const centerY = y + pillH / 2 + liftPx;
+  ctx.globalAlpha *= envelope.opacity;
+  ctx.translate(centerX, centerY);
+  ctx.scale(envelope.scale, envelope.scale);
+  ctx.translate(-pillW / 2, -pillH / 2);
+
+  ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 8;
+  roundRectPath(ctx, 0, 0, pillW, pillH, 13);
+  const pillBg = ctx.createLinearGradient(0, 0, 0, pillH);
+  pillBg.addColorStop(0, "rgba(20, 24, 34, 0.94)");
+  pillBg.addColorStop(1, "rgba(11, 14, 21, 0.95)");
+  ctx.fillStyle = pillBg;
   ctx.fill();
   ctx.shadowColor = "transparent";
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
+  ctx.strokeStyle = "rgba(245, 158, 11, 0.72)";
   ctx.stroke();
 
-  let cursorX = x + padX;
-  const keyY = y + (pillH - keyH) / 2;
+  let cursorX = padX;
+  const keyY = (pillH - keyH) / 2;
   keys.forEach((keyText, idx) => {
     const kw = keyWidths[idx]!;
+    // Sculpted tactile keycap bottom bevel
+    roundRectPath(ctx, cursorX, keyY + 2, kw, keyH, 7);
+    ctx.fillStyle = "rgba(6, 8, 12, 0.88)";
+    ctx.fill();
+
+    // Keycap top surface
     roundRectPath(ctx, cursorX, keyY, kw, keyH, 7);
-    ctx.fillStyle = "#1F2533";
+    const capBg = ctx.createLinearGradient(0, keyY, 0, keyY + keyH);
+    capBg.addColorStop(0, "#2A3245");
+    capBg.addColorStop(1, "#1C2230");
+    ctx.fillStyle = capBg;
     ctx.fill();
     ctx.strokeStyle = "#F59E0B";
     ctx.lineWidth = 1.25;
     ctx.stroke();
+
+    // Crisp top specular keycap hairline
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cursorX + 6, keyY + 1.5);
+    ctx.lineTo(cursorX + kw - 6, keyY + 1.5);
+    ctx.stroke();
+    ctx.restore();
 
     ctx.fillStyle = "#FEF3C7";
     ctx.font = `700 ${fontSize}px 'JetBrains Mono', 'SF Mono', monospace`;
@@ -558,7 +620,7 @@ function drawKeystrokeHud(
     ctx.font = `500 ${subFontSize}px Inter, -apple-system, sans-serif`;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(clip.label, cursorX + padX * 0.4, y + pillH / 2 + 0.5);
+    ctx.fillText(clip.label, cursorX + padX * 0.4, pillH / 2 + 0.5);
   }
   ctx.restore();
 }
@@ -607,141 +669,196 @@ function drawCaptionPill(
 }
 
 /**
- * Renders one complete 60fps cinema stage frame onto `ctx`.
+ * Draws the framed device bezel, clipped video content, motion blur trails,
+ * click ripples, and smooth cinema cursor into `targetCtx` using `layout`.
  */
-export function renderStageFrame(
-  ctx: CanvasRenderingContext2D,
+function drawFramedWindowContents(
+  targetCtx: CanvasRenderingContext2D,
   project: ScreenForgeProject,
   frame: CameraFrameState,
-  canvasWidth: number,
-  canvasHeight: number,
-  media: StageMediaSources = {},
-): StageFrameLayout {
-  ctx.save();
-  ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+  layout: StageFrameLayout,
+  scaledRadius: number,
+  videoEl: VideoSource | null | undefined,
+): void {
+  const bezel = resolveDeviceBezel(project.stage.windowFrame);
+  const phone = bezel === "phone-frame";
 
-  // 1. Editorial Wallpaper
-  drawWallpaper(ctx, project, canvasWidth, canvasHeight, media.wallpaperImg);
+  targetCtx.save();
+  roundRectPath(targetCtx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
+  targetCtx.clip();
 
-  // 2. Framed Window Geometry + Drop Shadow
-  const layout = computeStageLayout(project, canvasWidth, canvasHeight);
-  const phone = project.stage.windowFrame === "phone";
-  const unit = Math.min(canvasWidth, canvasHeight) / 720;
-  const scaledRadius = phone ? layout.frameW * 0.115 : project.stage.cornerRadius * unit;
-
-  ctx.save();
-  if (project.stage.shadowStrength > 0.01) {
-    ctx.shadowColor = `rgba(0, 0, 0, ${(0.55 * project.stage.shadowStrength).toFixed(3)})`;
-    ctx.shadowBlur = 48 * unit * project.stage.shadowStrength;
-    ctx.shadowOffsetY = 22 * unit * project.stage.shadowStrength;
-  }
-  roundRectPath(ctx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
-  ctx.fillStyle = "#0F131A";
-  ctx.fill();
-  ctx.restore();
-
-  // Clip window exterior
-  ctx.save();
-  roundRectPath(ctx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
-  ctx.clip();
-
-  // 3. Optional Window Bezel Titlebar
+  // 3. Optional Device Bezel Chrome
   if (phone) {
     const { frameX: x, frameY: y, frameW: w, frameH: h } = layout;
-    const rim = ctx.createLinearGradient(x, y, x + w, y + h);
-    ["#bfc5d0", "#4a515e", "#d8dce1", "#535865", "#929cac"].forEach((color, i) => rim.addColorStop(i / 4, color));
-    ctx.fillStyle = rim;
-    ctx.fillRect(x, y, w, h);
-    roundRectPath(ctx, x + w * 0.009, y + w * 0.009, w * 0.982, h - w * 0.018, w * 0.106);
-    ctx.fillStyle = "#090b10";
-    ctx.fill();
-    roundRectPath(ctx, x + w * 0.39, y + w * 0.028, w * 0.22, w * 0.035, w * 0.018);
-    ctx.fillStyle = "#1d222c";
-    ctx.fill();
-    ctx.fillStyle = "#465578";
-    ctx.beginPath();
-    ctx.arc(x + w * 0.58, y + w * 0.045, w * 0.009, 0, Math.PI * 2);
-    ctx.fill();
-    roundRectPath(ctx, x + w * 0.35, y + h - w * 0.047, w * 0.30, w * 0.009, w * 0.005);
-    ctx.fillStyle = "#c4c8d1";
-    ctx.fill();
-  } else if (project.stage.windowFrame === "browser") {
+    const rim = targetCtx.createLinearGradient(x, y, x + w, y + h);
+    ["#c4cad4", "#4a515e", "#dce0e6", "#535865", "#949eae"].forEach((color, i) => rim.addColorStop(i / 4, color));
+    targetCtx.fillStyle = rim;
+    targetCtx.fillRect(x, y, w, h);
+    roundRectPath(targetCtx, x + w * 0.009, y + w * 0.009, w * 0.982, h - w * 0.018, w * 0.106);
+    targetCtx.fillStyle = "#090b10";
+    targetCtx.fill();
+
+    // Top Dynamic Island / Earpiece capsule
+    const islandX = x + w * 0.36;
+    const islandY = y + w * 0.026;
+    const islandW = w * 0.28;
+    const islandH = w * 0.04;
+    roundRectPath(targetCtx, islandX, islandY, islandW, islandH, islandH / 2);
+    targetCtx.fillStyle = "#141923";
+    targetCtx.fill();
+    targetCtx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    targetCtx.lineWidth = Math.max(0.75, w * 0.0025);
+    targetCtx.stroke();
+
+    // Earpiece speaker slot inside top island
+    roundRectPath(targetCtx, islandX + islandW * 0.16, islandY + islandH * 0.38, islandW * 0.42, islandH * 0.24, islandH * 0.12);
+    targetCtx.fillStyle = "#2b3342";
+    targetCtx.fill();
+
+    // Front sapphire camera lens dot + specular glint
+    const lensX = islandX + islandW * 0.78;
+    const lensY = islandY + islandH * 0.5;
+    targetCtx.fillStyle = "#1f2b44";
+    targetCtx.beginPath();
+    targetCtx.arc(lensX, lensY, islandH * 0.28, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.fillStyle = "#4d6fa8";
+    targetCtx.beginPath();
+    targetCtx.arc(lensX, lensY, islandH * 0.14, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    // Bottom home indicator bar
+    roundRectPath(targetCtx, x + w * 0.34, y + h - w * 0.047, w * 0.32, w * 0.01, w * 0.005);
+    targetCtx.fillStyle = "#c4c8d1";
+    targetCtx.fill();
+  } else if (bezel === "browser-chrome" && layout.titleBarH > 0) {
     const { frameX: x, frameY: y, frameW: w, titleBarH: h } = layout;
-    ctx.fillStyle = "#242932";
-    ctx.fillRect(x, y, w, h);
-    ctx.lineWidth = h * 0.038;
-    ctx.lineJoin = ctx.lineCap = "round";
-    ctx.strokeStyle = "#bdc4cf";
+    const barGrad = targetCtx.createLinearGradient(x, y, x, y + h);
+    barGrad.addColorStop(0, "#262C37");
+    barGrad.addColorStop(1, "#1D222C");
+    targetCtx.fillStyle = barGrad;
+    targetCtx.fillRect(x, y, w, h);
+    targetCtx.fillStyle = "#2F3747";
+    targetCtx.fillRect(x, y + h - 1, w, 1);
+
+    // Back / forward navigation chevrons
+    targetCtx.lineWidth = Math.max(1, h * 0.038);
+    targetCtx.lineJoin = targetCtx.lineCap = "round";
+    targetCtx.strokeStyle = "#bdc4cf";
     for (const [i, dir] of [-1, 1].entries()) {
-      const cx = x + h * (0.55 + i * 0.63);
-      ctx.beginPath();
-      ctx.moveTo(cx - dir * h * 0.13, y + h * 0.37);
-      ctx.lineTo(cx + dir * h * 0.01, y + h * 0.5);
-      ctx.lineTo(cx - dir * h * 0.13, y + h * 0.63);
-      ctx.stroke();
+      const cx = x + h * (0.52 + i * 0.58);
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx - dir * h * 0.12, y + h * 0.38);
+      targetCtx.lineTo(cx + dir * h * 0.01, y + h * 0.5);
+      targetCtx.lineTo(cx - dir * h * 0.12, y + h * 0.62);
+      targetCtx.stroke();
     }
-    roundRectPath(ctx, x + h * 1.7, y + h * 0.18, w - h * 2.6, h * 0.64, h * 0.32);
-    ctx.fillStyle = "#121720";
-    ctx.fill();
-    ctx.fillStyle = "#c7cdd8";
-    ctx.font = `500 ${h * 0.30}px Inter, -apple-system, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(project.stage.windowTitle || project.name, x + w / 2 + h * 0.4, y + h / 2, w - h * 3.3);
+
+    // Rounded address bar pill
+    const pillX = x + h * 1.55;
+    const pillY = y + h * 0.17;
+    const pillW = Math.max(h * 1.8, w - h * 2.45);
+    const pillH = h * 0.66;
+    roundRectPath(targetCtx, pillX, pillY, pillW, pillH, pillH / 2);
+    targetCtx.fillStyle = "#111620";
+    targetCtx.fill();
+    targetCtx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    targetCtx.lineWidth = Math.max(0.75, h * 0.02);
+    targetCtx.stroke();
+
+    // Vector HTTPS security lock icon inside address bar
+    const lockH = pillH * 0.48;
+    const lockW = lockH * 0.78;
+    const lockX = pillX + pillH * 0.42;
+    const lockY = pillY + (pillH - lockH) / 2;
+    targetCtx.save();
+    targetCtx.strokeStyle = "#34D399";
+    targetCtx.fillStyle = "#34D399";
+    targetCtx.lineWidth = Math.max(1, lockH * 0.14);
+    targetCtx.beginPath();
+    targetCtx.arc(lockX + lockW / 2, lockY + lockH * 0.34, lockW * 0.3, Math.PI, 0, false);
+    targetCtx.stroke();
+    roundRectPath(targetCtx, lockX, lockY + lockH * 0.38, lockW, lockH * 0.58, lockW * 0.18);
+    targetCtx.fill();
+    targetCtx.restore();
+
+    // URL / Title inside address bar
+    const addressText = project.stage.windowUrl || project.stage.windowTitle || project.name;
+    targetCtx.fillStyle = "#CBD3DF";
+    targetCtx.font = `500 ${h * 0.29}px Inter, -apple-system, sans-serif`;
+    targetCtx.textAlign = "left";
+    targetCtx.textBaseline = "middle";
+    const textX = lockX + lockW + pillH * 0.3;
+    targetCtx.fillText(addressText, textX, y + h / 2 + 0.5, Math.max(20, pillX + pillW - textX - pillH * 0.35));
+
+    // Browser overflow menu dots
+    targetCtx.fillStyle = "#9BA5B8";
     for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.arc(x + w - h * 0.45, y + h * (0.5 + 0.11 * i), h * 0.029, 0, Math.PI * 2);
-      ctx.fill();
+      targetCtx.beginPath();
+      targetCtx.arc(x + w - h * 0.44, y + h * (0.5 + 0.11 * i), h * 0.03, 0, Math.PI * 2);
+      targetCtx.fill();
     }
-  } else if (project.stage.windowFrame === "macos" && layout.titleBarH > 0) {
-    ctx.fillStyle = "#191E28";
-    ctx.fillRect(layout.frameX, layout.frameY, layout.frameW, layout.titleBarH);
-    ctx.fillStyle = "#262E3E";
-    ctx.fillRect(layout.frameX, layout.frameY + layout.titleBarH - 1, layout.frameW, 1);
+  } else if (bezel === "macos-window" && layout.titleBarH > 0) {
+    const barGrad = targetCtx.createLinearGradient(layout.frameX, layout.frameY, layout.frameX, layout.frameY + layout.titleBarH);
+    barGrad.addColorStop(0, "#202634");
+    barGrad.addColorStop(1, "#171C26");
+    targetCtx.fillStyle = barGrad;
+    targetCtx.fillRect(layout.frameX, layout.frameY, layout.frameW, layout.titleBarH);
+    targetCtx.fillStyle = "#293244";
+    targetCtx.fillRect(layout.frameX, layout.frameY + layout.titleBarH - 1, layout.frameW, 1);
 
     const dotR = layout.titleBarH * 0.165;
     const dotY = layout.frameY + layout.titleBarH / 2;
     const dotStart = layout.frameX + layout.titleBarH * 0.65;
     const dotStep = dotR * 3.1;
-    const colors = ["#FF5F56", "#FFBD2E", "#27C93F"];
-    colors.forEach((col, i) => {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(dotStart + i * dotStep, dotY, dotR, 0, Math.PI * 2);
-      ctx.fill();
+    const lights: Array<[string, string]> = [
+      ["#FF5F56", "#E0443E"],
+      ["#FFBD2E", "#DEA123"],
+      ["#27C93F", "#1AAB29"],
+    ];
+    lights.forEach(([fill, stroke], i) => {
+      targetCtx.fillStyle = fill;
+      targetCtx.strokeStyle = stroke;
+      targetCtx.lineWidth = Math.max(0.6, dotR * 0.16);
+      targetCtx.beginPath();
+      targetCtx.arc(dotStart + i * dotStep, dotY, dotR, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.stroke();
     });
 
     const title = project.stage.windowTitle || project.name;
-    ctx.fillStyle = "#9BA5B8";
-    ctx.font = `500 ${layout.titleBarH * 0.36}px Inter, -apple-system, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(title, layout.frameX + layout.frameW / 2, dotY, layout.frameW - layout.titleBarH * 4);
-  } else if (project.stage.windowFrame === "minimal" && layout.titleBarH > 0) {
-    ctx.fillStyle = "#1D222E";
-    ctx.fillRect(layout.frameX, layout.frameY, layout.frameW, layout.titleBarH);
+    targetCtx.fillStyle = "#A3AEBF";
+    targetCtx.font = `500 ${layout.titleBarH * 0.36}px Inter, -apple-system, sans-serif`;
+    targetCtx.textAlign = "center";
+    targetCtx.textBaseline = "middle";
+    targetCtx.fillText(title, layout.frameX + layout.frameW / 2, dotY, layout.frameW - layout.titleBarH * 4);
+  } else if (bezel === "minimal" && layout.titleBarH > 0) {
+    targetCtx.fillStyle = "#1D222E";
+    targetCtx.fillRect(layout.frameX, layout.frameY, layout.frameW, layout.titleBarH);
   }
 
   // 4. Clipped Content Viewport with 2nd-Order Spring Camera Transform
-  ctx.save();
-  ctx.beginPath();
-  if (phone) roundRectPath(ctx, layout.contentX, layout.contentY, layout.contentW, layout.contentH, layout.frameW * 0.037);
-  else ctx.rect(layout.contentX, layout.contentY, layout.contentW, layout.contentH);
-  ctx.clip();
+  targetCtx.save();
+  targetCtx.beginPath();
+  if (phone) {
+    roundRectPath(targetCtx, layout.contentX, layout.contentY, layout.contentW, layout.contentH, layout.frameW * 0.037);
+  } else {
+    targetCtx.rect(layout.contentX, layout.contentY, layout.contentW, layout.contentH);
+  }
+  targetCtx.clip();
 
   const { viewport } = frame;
-  const videoEl = maskedSource(ctx, project, frame.sourceMs, media.videoEl, media.sourceSample);
   const source = sourceSize(videoEl);
   const drawSourcePass = (offsetXNorm: number, offsetYNorm: number, alpha: number) => {
-    ctx.save();
-    ctx.globalAlpha = alpha;
+    targetCtx.save();
+    targetCtx.globalAlpha = alpha;
     if (videoEl && source) {
       const { width: vw, height: vh } = source;
       const sx = clamp(viewport.x + offsetXNorm, 0, 1 - viewport.width) * vw;
       const sy = clamp(viewport.y + offsetYNorm, 0, 1 - viewport.height) * vh;
       const sw = viewport.width * vw;
       const sh = viewport.height * vh;
-      ctx.drawImage(
+      targetCtx.drawImage(
         videoEl,
         sx,
         sy,
@@ -753,16 +870,15 @@ export function renderStageFrame(
         layout.contentH,
       );
     } else if (project.source.syntheticDemo && !project.source.videoPath) {
-      // Transform canvas so normalized [viewport.x..viewport.x+viewport.width] maps directly to content rect!
       const scaleX = layout.contentW / (viewport.width * 1920);
       const scaleY = layout.contentH / (viewport.height * 1080);
       const vx = clamp(viewport.x + offsetXNorm, 0, 1 - viewport.width);
       const vy = clamp(viewport.y + offsetYNorm, 0, 1 - viewport.height);
-      ctx.translate(layout.contentX - vx * 1920 * scaleX, layout.contentY - vy * 1080 * scaleY);
-      ctx.scale(scaleX, scaleY);
-      drawSyntheticSaasScreen(ctx, 1920, 1080, frame.sourceMs);
+      targetCtx.translate(layout.contentX - vx * 1920 * scaleX, layout.contentY - vy * 1080 * scaleY);
+      targetCtx.scale(scaleX, scaleY);
+      drawSyntheticSaasScreen(targetCtx, 1920, 1080, frame.sourceMs);
     }
-    ctx.restore();
+    targetCtx.restore();
   };
 
   drawSourcePass(0, 0, 1);
@@ -786,20 +902,20 @@ export function renderStageFrame(
   for (const ripple of frame.activeRipples) {
     const pos = mapSourceToStage(ripple.x, ripple.y);
     const radiusPx = ripple.radiusNorm * layout.contentW * Math.sqrt(frame.scale);
-    ctx.save();
-    ctx.strokeStyle = project.stage.clickRippleColor || "#FF4D2E";
-    ctx.globalAlpha = ripple.opacity * 0.9;
-    ctx.lineWidth = Math.max(2, layout.contentW * 0.003);
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, radiusPx, 0, Math.PI * 2);
-    ctx.stroke();
+    targetCtx.save();
+    targetCtx.strokeStyle = project.stage.clickRippleColor || "#FF4D2E";
+    targetCtx.globalAlpha = ripple.opacity * 0.9;
+    targetCtx.lineWidth = Math.max(2, layout.contentW * 0.003);
+    targetCtx.beginPath();
+    targetCtx.arc(pos.x, pos.y, radiusPx, 0, Math.PI * 2);
+    targetCtx.stroke();
 
-    ctx.globalAlpha = ripple.opacity * 0.24;
-    ctx.fillStyle = project.stage.clickRippleColor || "#FF4D2E";
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, radiusPx * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    targetCtx.globalAlpha = ripple.opacity * 0.24;
+    targetCtx.fillStyle = project.stage.clickRippleColor || "#FF4D2E";
+    targetCtx.beginPath();
+    targetCtx.arc(pos.x, pos.y, radiusPx * 0.55, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.restore();
   }
 
   // 6. Smoothed Cinema Cursor
@@ -807,23 +923,285 @@ export function renderStageFrame(
     const curPos = mapSourceToStage(frame.cursor.x, frame.cursor.y);
     const responsiveCursorScale =
       project.stage.cursorScale * Math.max(0.65, layout.contentW / 1080) * Math.min(1.25, Math.sqrt(frame.scale));
-    drawCursorVector(ctx, curPos.x, curPos.y, responsiveCursorScale, frame.cursor.pressed);
+    drawCursorVector(targetCtx, curPos.x, curPos.y, responsiveCursorScale, frame.cursor.pressed);
   }
 
-  ctx.restore(); // end content clip
-  ctx.restore(); // end outer window clip
+  targetCtx.restore(); // end content clip
+  targetCtx.restore(); // end outer window clip
+}
 
-  // Crisp subtle hairline border on framed window
-  roundRectPath(ctx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
+function drawTexturedTriangle(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLCanvasElement,
+  sx0: number,
+  sy0: number,
+  sx1: number,
+  sy1: number,
+  sx2: number,
+  sy2: number,
+  dx0: number,
+  dy0: number,
+  dx1: number,
+  dy1: number,
+  dx2: number,
+  dy2: number,
+): void {
+  const u1 = sx1 - sx0;
+  const v1 = sy1 - sy0;
+  const u2 = sx2 - sx0;
+  const v2 = sy2 - sy0;
+  const det = u1 * v2 - u2 * v1;
+  if (Math.abs(det) < 1e-6) return;
+
+  const p1 = dx1 - dx0;
+  const q1 = dy1 - dy0;
+  const p2 = dx2 - dx0;
+  const q2 = dy2 - dy0;
+
+  const a = (p1 * v2 - p2 * v1) / det;
+  const c = (u1 * p2 - u2 * p1) / det;
+  const e = dx0 - a * sx0 - c * sy0;
+  const b = (q1 * v2 - q2 * v1) / det;
+  const d = (u1 * q2 - u2 * q1) / det;
+  const f = dy0 - b * sx0 - d * sy0;
+
+  // Expand clip outward from triangle centroid by 0.65px to eliminate diagonal AA seams
+  // while remaining cleanly masked by the outer projected rounded-rect clip.
+  const cx = (dx0 + dx1 + dx2) / 3;
+  const cy = (dy0 + dy1 + dy2) / 3;
+  const expand = (px: number, py: number): [number, number] => {
+    const vx = px - cx;
+    const vy = py - cy;
+    const len = Math.hypot(vx, vy) || 1;
+    return [px + (vx / len) * 0.65, py + (vy / len) * 0.65];
+  };
+  const [ex0, ey0] = expand(dx0, dy0);
+  const [ex1, ey1] = expand(dx1, dy1);
+  const [ex2, ey2] = expand(dx2, dy2);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(ex0, ey0);
+  ctx.lineTo(ex1, ey1);
+  ctx.lineTo(ex2, ey2);
+  ctx.closePath();
+  ctx.clip();
+  ctx.transform(a, b, c, d, e, f);
+  ctx.drawImage(image, 0, 0);
+  ctx.restore();
+}
+
+function traceProjectedRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  radius: number,
+  project: (u: number, v: number) => { x: number; y: number },
+): void {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  const halfW = Math.max(1, width / 2);
+  const halfH = Math.max(1, height / 2);
+  const steps = r > 0.5 ? 6 : 1;
+  const corners: Array<{ cx: number; cy: number; start: number; end: number }> = [
+    { cx: width - r, cy: r, start: -Math.PI / 2, end: 0 },
+    { cx: width - r, cy: height - r, start: 0, end: Math.PI / 2 },
+    { cx: r, cy: height - r, start: Math.PI / 2, end: Math.PI },
+    { cx: r, cy: r, start: Math.PI, end: Math.PI * 1.5 },
+  ];
+
+  ctx.beginPath();
+  let started = false;
+  for (const corner of corners) {
+    for (let i = 0; i <= steps; i++) {
+      const angle = corner.start + ((corner.end - corner.start) * i) / steps;
+      const lx = corner.cx + Math.cos(angle) * r;
+      const ly = corner.cy + Math.sin(angle) * r;
+      const p = project(lx / halfW - 1, ly / halfH - 1);
+      if (!started) {
+        ctx.moveTo(p.x, p.y);
+        started = true;
+      } else {
+        ctx.lineTo(p.x, p.y);
+      }
+    }
+  }
+  ctx.closePath();
+}
+
+/**
+ * Renders one complete 60fps cinema stage frame onto `ctx`.
+ */
+export function renderStageFrame(
+  ctx: CanvasRenderingContext2D,
+  project: ScreenForgeProject,
+  frame: CameraFrameState,
+  canvasWidth: number,
+  canvasHeight: number,
+  media: StageMediaSources = {},
+): StageFrameLayout {
+  ctx.save();
+  ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+  // 1. Editorial Wallpaper
+  drawWallpaper(ctx, project, canvasWidth, canvasHeight, media.wallpaperImg);
+
+  // 2. Framed Window Geometry + Drop Shadow
+  const layout = computeStageLayout(project, canvasWidth, canvasHeight);
+  const bezel = resolveDeviceBezel(project.stage.windowFrame);
+  const phone = bezel === "phone-frame";
+  const unit = Math.min(canvasWidth, canvasHeight) / 720;
+  const scaledRadius = phone ? layout.frameW * 0.115 : project.stage.cornerRadius * unit;
+  const videoEl = maskedSource(ctx, project, frame.sourceMs, media.videoEl, media.sourceSample);
+
+  const tilt = frame.tilt3d;
+  const activeTilt = Boolean(
+    tilt?.enabled && (Math.abs(tilt.pitchDeg) >= 0.02 || Math.abs(tilt.yawDeg) >= 0.02),
+  );
+
+  if (activeTilt && tilt) {
+    // True perspective 3D card rendering: render card to reusable surface, then warp via subdivided perspective mesh
+    const cardW = Math.max(2, Math.round(layout.frameW));
+    const cardH = Math.max(2, Math.round(layout.frameH));
+    const offCtx = cardSurface(ctx, cardW, cardH);
+    offCtx.save();
+    offCtx.resetTransform();
+    offCtx.clearRect(0, 0, cardW, cardH);
+    const localScaleX = cardW / Math.max(1, layout.frameW);
+    const localScaleY = cardH / Math.max(1, layout.frameH);
+    offCtx.scale(localScaleX, localScaleY);
+    const localLayout: StageFrameLayout = {
+      frameX: 0,
+      frameY: 0,
+      frameW: layout.frameW,
+      frameH: layout.frameH,
+      contentX: layout.contentX - layout.frameX,
+      contentY: layout.contentY - layout.frameY,
+      contentW: layout.contentW,
+      contentH: layout.contentH,
+      titleBarH: layout.titleBarH,
+    };
+    drawFramedWindowContents(offCtx, project, frame, localLayout, scaledRadius, videoEl);
+    offCtx.restore();
+
+    const pitchRad = (tilt.pitchDeg * Math.PI) / 180;
+    const yawRad = (tilt.yawDeg * Math.PI) / 180;
+    const fitScale = tilt.matrix.fitScale;
+    const centerX = layout.frameX + layout.frameW / 2;
+    const centerY = layout.frameY + layout.frameH / 2;
+    const halfW = layout.frameW / 2;
+    const halfH = layout.frameH / 2;
+    const projectStage = (u: number, v: number) => {
+      const p = projectTilt3DPoint(u, v, pitchRad, yawRad);
+      return {
+        x: centerX + p.x * halfW * fitScale,
+        y: centerY + p.y * halfH * fitScale,
+      };
+    };
+
+    // Dynamic perspective drop shadow offset opposite to tilt normal
+    ctx.save();
+    if (project.stage.shadowStrength > 0.01) {
+      ctx.shadowColor = `rgba(0, 0, 0, ${(0.58 * project.stage.shadowStrength).toFixed(3)})`;
+      ctx.shadowBlur = (48 + tilt.specularStrength * 10) * unit * project.stage.shadowStrength;
+      ctx.shadowOffsetX = -tilt.yawDeg * 1.9 * unit * project.stage.shadowStrength;
+      ctx.shadowOffsetY = (22 + tilt.pitchDeg * 1.4) * unit * project.stage.shadowStrength;
+    }
+    traceProjectedRoundedRect(ctx, layout.frameW, layout.frameH, scaledRadius, projectStage);
+    ctx.fillStyle = "#0F131A";
+    ctx.fill();
+    ctx.restore();
+
+    // Clipped subdivided perspective mesh
+    ctx.save();
+    traceProjectedRoundedRect(ctx, layout.frameW, layout.frameH, scaledRadius, projectStage);
+    ctx.clip();
+    const cols = 8;
+    const rows = 6;
+    for (let r = 0; r < rows; r++) {
+      const v0 = -1 + (2 * r) / rows;
+      const v1 = -1 + (2 * (r + 1)) / rows;
+      const sy0 = (r * cardH) / rows;
+      const sy1 = ((r + 1) * cardH) / rows;
+      for (let c = 0; c < cols; c++) {
+        const u0 = -1 + (2 * c) / cols;
+        const u1 = -1 + (2 * (c + 1)) / cols;
+        const sx0 = (c * cardW) / cols;
+        const sx1 = ((c + 1) * cardW) / cols;
+
+        const p00 = projectStage(u0, v0);
+        const p10 = projectStage(u1, v0);
+        const p11 = projectStage(u1, v1);
+        const p01 = projectStage(u0, v1);
+
+        drawTexturedTriangle(ctx, offCtx.canvas, sx0, sy0, sx1, sy0, sx1, sy1, p00.x, p00.y, p10.x, p10.y, p11.x, p11.y);
+        drawTexturedTriangle(ctx, offCtx.canvas, sx0, sy0, sx1, sy1, sx0, sy1, p00.x, p00.y, p11.x, p11.y, p01.x, p01.y);
+      }
+    }
+
+    // Subtle directional glass sheen sweep proportional to tilt specular intensity
+    if (tilt.specularStrength > 0.02) {
+      const cosA = Math.cos(tilt.highlightAngleRad);
+      const sinA = Math.sin(tilt.highlightAngleRad);
+      const sheen = ctx.createLinearGradient(
+        centerX - cosA * halfW,
+        centerY - sinA * halfH,
+        centerX + cosA * halfW,
+        centerY + sinA * halfH,
+      );
+      sheen.addColorStop(0, `rgba(255, 255, 255, ${(0.085 * tilt.specularStrength).toFixed(4)})`);
+      sheen.addColorStop(0.45, "rgba(255, 255, 255, 0)");
+      sheen.addColorStop(1, `rgba(0, 0, 0, ${(0.06 * tilt.specularStrength).toFixed(4)})`);
+      ctx.fillStyle = sheen;
+      ctx.fillRect(layout.frameX - 40, layout.frameY - 40, layout.frameW + 80, layout.frameH + 80);
+    }
+    ctx.restore();
+
+    // Specular edge highlight rim aligned with tilt angle
+    ctx.save();
+    traceProjectedRoundedRect(ctx, layout.frameW, layout.frameH, scaledRadius, projectStage);
+    const cosA = Math.cos(tilt.highlightAngleRad);
+    const sinA = Math.sin(tilt.highlightAngleRad);
+    const rimGrad = ctx.createLinearGradient(
+      centerX - cosA * halfW,
+      centerY - sinA * halfH,
+      centerX + cosA * halfW,
+      centerY + sinA * halfH,
+    );
+    const peakAlpha = clamp(0.16 + 0.48 * tilt.specularStrength, 0.14, 0.68);
+    rimGrad.addColorStop(0, `rgba(255, 255, 255, ${peakAlpha.toFixed(3)})`);
+    rimGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.14)");
+    rimGrad.addColorStop(1, "rgba(255, 255, 255, 0.05)");
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = Math.max(1.2, 1.5 * unit);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    // Un-tilted fast path (zero overhead, bit-exact layout)
+    ctx.save();
+    if (project.stage.shadowStrength > 0.01) {
+      ctx.shadowColor = `rgba(0, 0, 0, ${(0.55 * project.stage.shadowStrength).toFixed(3)})`;
+      ctx.shadowBlur = 48 * unit * project.stage.shadowStrength;
+      ctx.shadowOffsetY = 22 * unit * project.stage.shadowStrength;
+    }
+    roundRectPath(ctx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
+    ctx.fillStyle = "#0F131A";
+    ctx.fill();
+    ctx.restore();
+
+    drawFramedWindowContents(ctx, project, frame, layout, scaledRadius, videoEl);
+
+    // Crisp subtle hairline border on framed window
+    roundRectPath(ctx, layout.frameX, layout.frameY, layout.frameW, layout.frameH, scaledRadius);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
 
   // 7. Webcam PiP Overlay
   drawWebcamPip(ctx, project, frame, canvasWidth, canvasHeight, media.webcamEl);
 
-  // 8. Floating Keystroke HUD Pills
-  drawKeystrokeHud(ctx, frame, canvasWidth, canvasHeight);
+  // 8. Floating Keystroke HUD Pills (with smooth fade-in / fade-out envelope)
+  drawKeystrokeHud(ctx, project, frame, canvasWidth, canvasHeight);
 
   // 9. Synchronized Captions
   drawCaptionPill(ctx, frame, canvasWidth, canvasHeight);

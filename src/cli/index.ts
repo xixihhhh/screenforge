@@ -8,10 +8,15 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type KeystrokePosition,
   type RenderPreset,
   SCREENFORGE_VERSION,
   type ScreenForgeProject,
   type SpringPreset,
+  type StudioPresentationPatch,
+  type WallpaperPresetId,
+  type WindowFrameStyle,
+  applyStudioPresentation,
   normalizeProject,
 } from "../types/project.js";
 import { generateAutoZoom, parseCursorTrack } from "../engine/auto-zoom.js";
@@ -37,17 +42,18 @@ const DEFAULT_IO: CliIo = {
 
 export function formatHelpText(): string {
   return `ScreenForge v${SCREENFORGE_VERSION} — Open-Source Cross-Platform Screen Studio
-Spring-Physics Auto-Zoom NLE Timeline, Silence Cut, FCPXML v1.10 & 4K FFmpeg Renderer.
+Spring-Physics Auto-Zoom NLE Timeline, Studio Bezels & 3D Tilt, Keystroke HUD, Silence Cut, FCPXML v1.10 & 4K FFmpeg Renderer.
 
 Usage:
   screenforge studio [--port 4190] [--host 127.0.0.1] [--db .screenforge/projects.sqlite] [--static docs]
-  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--encoder auto|software|hardware] [--audio-mastering off|podcast-16lufs|clean-voice] [--synthetic] [--dry-run] [--json]
-  screenforge import-telemetry <project.sforge.json> <demo.sforge-telemetry.json> -o <edited.sforge.json> [--offset-ms 0]
+  screenforge present <project.sforge.json> -o <out.sforge.json> [--bezel none|macos-window|browser-chrome|phone-frame] [--wallpaper <preset>] [--window-title <title>] [--window-url <url>] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-hud on|off] [--keystroke-position bottom-left|bottom-center|bottom-right] [--keystroke-duration <ms>] [--keystroke-fade <ms>]
+  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--encoder auto|software|hardware] [--audio-mastering off|podcast-16lufs|clean-voice] [--bezel ...] [--wallpaper ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-hud on|off] [--keystroke-position ...] [--keystroke-duration <ms>] [--synthetic] [--dry-run] [--json]
+  screenforge import-telemetry <project.sforge.json> <demo.sforge-telemetry.json> -o <edited.sforge.json> [--offset-ms 0] [--keystroke-position bottom-left|bottom-center|bottom-right] [--keystroke-duration 1250]
   screenforge auto-zoom <cursor.json> [-o <out.json>] [--min-scale 1.55] [--max-scale 2.35] [--preset smooth]
   screenforge silence-cut <audio.wav> [-o <out.json>] [--threshold -34] [--min-silence 450] [--padding 120]
   screenforge export-fcpxml <project.sforge.json> [-o <out.fcpxml>] [--fps 60]
   screenforge export-manifest <project.sforge.json> [-o <out.shot-manifest.json>]
-  screenforge init-demo <out.sforge.json> [--name "Demo"] [--silence-cut]
+  screenforge init-demo <out.sforge.json> [--name "Demo"] [--silence-cut] [--bezel ...] [--wallpaper ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-position ...] [--keystroke-duration <ms>]
   screenforge mcp
   screenforge --version
   screenforge --help
@@ -109,6 +115,55 @@ function getNumberFlag(flags: Record<string, string | boolean>, ...keys: string[
   return Number.isFinite(n) ? n : undefined;
 }
 
+function getToggleFlag(
+  flags: Record<string, string | boolean>,
+  key: string,
+  offKey?: string,
+): boolean | undefined {
+  if (offKey && flags[offKey] === true) return false;
+  const val = flags[key];
+  if (val === undefined) return undefined;
+  if (typeof val === "boolean") return val;
+  const lower = val.trim().toLowerCase();
+  if (lower === "on" || lower === "true" || lower === "1" || lower === "yes") return true;
+  if (lower === "off" || lower === "false" || lower === "0" || lower === "no") return false;
+  throw new Error(`Invalid boolean value '${val}' for --${key}. Use on or off.`);
+}
+
+function extractPresentationPatch(flags: Record<string, string | boolean>): StudioPresentationPatch | null {
+  const patch: StudioPresentationPatch = {};
+  const bezel = getStringFlag(flags, "bezel", "window-frame");
+  if (bezel !== undefined) patch.bezel = bezel as WindowFrameStyle;
+  const wallpaper = getStringFlag(flags, "wallpaper");
+  if (wallpaper !== undefined) patch.wallpaperPreset = wallpaper as WallpaperPresetId;
+  const bgHex = getStringFlag(flags, "bg", "background-hex");
+  if (bgHex !== undefined) patch.backgroundHex = bgHex;
+  const windowTitle = getStringFlag(flags, "window-title");
+  if (windowTitle !== undefined) patch.windowTitle = windowTitle;
+  const windowUrl = getStringFlag(flags, "window-url");
+  if (windowUrl !== undefined) patch.windowUrl = windowUrl;
+  const padding = getNumberFlag(flags, "padding");
+  if (padding !== undefined) patch.paddingPct = padding;
+  const cornerRadius = getNumberFlag(flags, "corner-radius");
+  if (cornerRadius !== undefined) patch.cornerRadius = cornerRadius;
+  const shadow = getNumberFlag(flags, "shadow");
+  if (shadow !== undefined) patch.shadowStrength = shadow;
+  const tiltEnabled = getToggleFlag(flags, "tilt-3d", "no-tilt-3d");
+  if (tiltEnabled !== undefined) patch.tilt3dEnabled = tiltEnabled;
+  const tiltStrength = getNumberFlag(flags, "tilt-strength");
+  if (tiltStrength !== undefined) patch.tilt3dStrength = tiltStrength;
+  const keystrokeEnabled = getToggleFlag(flags, "keystroke-hud", "no-keystroke-hud");
+  if (keystrokeEnabled !== undefined) patch.keystrokeEnabled = keystrokeEnabled;
+  const keystrokePosition = getStringFlag(flags, "keystroke-position");
+  if (keystrokePosition !== undefined) patch.keystrokePosition = keystrokePosition as KeystrokePosition;
+  const keystrokeDisplayMs = getNumberFlag(flags, "keystroke-duration");
+  if (keystrokeDisplayMs !== undefined) patch.keystrokeDisplayMs = keystrokeDisplayMs;
+  const keystrokeFadeMs = getNumberFlag(flags, "keystroke-fade");
+  if (keystrokeFadeMs !== undefined) patch.keystrokeFadeMs = keystrokeFadeMs;
+
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
 function loadProjectFile(projectPath: string): ScreenForgeProject {
   const raw = readFileSync(resolve(projectPath), "utf8");
   return normalizeProject(JSON.parse(raw) as Partial<ScreenForgeProject>);
@@ -143,10 +198,14 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
           io.stderr("Usage: screenforge init-demo <out.sforge.json> [--name \"Demo\"]\n");
           return 1;
         }
-        const project = createDemoProject({
+        let project = createDemoProject({
           name: getStringFlag(flags, "name"),
           applySilenceCut: Boolean(flags["silence-cut"]),
         });
+        const presPatch = extractPresentationPatch(flags);
+        if (presPatch) {
+          project = applyStudioPresentation(project, presPatch);
+        }
         const abs = writeFileEnsureDir(outPath, `${JSON.stringify(project, null, 2)}\n`);
         io.stdout(
           `Created ScreenForge demo project: ${abs} (${project.zoomClips.length} zoom clips, ${project.keystrokes.length} keystrokes, ${project.audio.silenceRegions.length} silence regions)\n`,
@@ -154,13 +213,46 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
         return 0;
       }
 
+      case "present": {
+        const projectPath = positional[1];
+        const outPath = getStringFlag(flags, "o", "output") ?? projectPath;
+        if (!projectPath || !outPath) {
+          io.stderr("Usage: screenforge present <project.sforge.json> [-o <out.sforge.json>] [--bezel ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-position ...] [--keystroke-duration <ms>]\n");
+          return 1;
+        }
+        const patch = extractPresentationPatch(flags);
+        if (!patch) {
+          io.stderr("Provide at least one presentation flag (e.g. --bezel, --wallpaper, --tilt-3d, --tilt-strength, --keystroke-position, --keystroke-duration).\n");
+          return 1;
+        }
+        const updated = applyStudioPresentation(loadProjectFile(projectPath), patch);
+        const abs = writeFileEnsureDir(outPath, `${JSON.stringify(updated, null, 2)}\n`);
+        if (flags.json) {
+          io.stdout(`${JSON.stringify({ outputPath: abs, stage: updated.stage, keystrokeCount: updated.keystrokes.length }, null, 2)}\n`);
+        } else {
+          io.stdout(
+            `Updated Studio presentation -> ${abs} (bezel: ${updated.stage.windowFrame}, tilt3d: ${updated.stage.tilt3dEnabled ? `${Math.round((updated.stage.tilt3dStrength ?? 0) * 100)}%` : "off"}, keystrokeHud: ${updated.stage.keystrokeHud?.enabled ? `${updated.stage.keystrokeHud.position} ${updated.stage.keystrokeHud.displayMs}ms` : "off"})\n`,
+          );
+        }
+        return 0;
+      }
+
       case "import-telemetry": {
         const project = positional[1], track = positional[2], out = getStringFlag(flags, "o", "output");
         if (!project || !track || !out) throw new Error("Provide a project, telemetry file and -o edited.sforge.json.");
         const offset = flags["offset-ms"] === undefined ? 0 : Number(getStringFlag(flags, "offset-ms"));
-        const edited = importPageTelemetry(loadProjectFile(project), readFileSync(resolve(track), "utf8"), offset);
+        const keystrokePosition = getStringFlag(flags, "keystroke-position") as KeystrokePosition | undefined;
+        const keystrokeDisplayMs = getNumberFlag(flags, "keystroke-duration");
+        let edited = importPageTelemetry(loadProjectFile(project), readFileSync(resolve(track), "utf8"), offset, {
+          keystrokePosition,
+          keystrokeDisplayMs,
+        });
+        const presPatch = extractPresentationPatch(flags);
+        if (presPatch) {
+          edited = applyStudioPresentation(edited, presPatch);
+        }
         writeFileEnsureDir(out, `${JSON.stringify(edited, null, 2)}\n`);
-        io.stdout(`Imported ${edited.cursorTrack.events.length} events and ${edited.zoomClips.length} click zooms.\n`);
+        io.stdout(`Imported ${edited.cursorTrack.events.length} events, ${edited.zoomClips.length} click zooms and ${edited.keystrokes.length} keystrokes.\n`);
         return 0;
       }
 
@@ -262,7 +354,11 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
           );
           return 1;
         }
-        const project = loadProjectFile(projectPath);
+        let project = loadProjectFile(projectPath);
+        const presPatch = extractPresentationPatch(flags);
+        if (presPatch) {
+          project = applyStudioPresentation(project, presPatch);
+        }
         const resFlag = (getStringFlag(flags, "res", "preset") ?? "1080p").toLowerCase();
         const preset: RenderPreset =
           resFlag === "4k" || resFlag === "webm" || resFlag === "gif" ? resFlag : "1080p";

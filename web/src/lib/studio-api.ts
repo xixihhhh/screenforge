@@ -6,7 +6,15 @@
  * - Provides SQLite project CRUD, live SSE FFmpeg render queue subscription,
  *   and 100% offline browser file download helpers.
  */
-import type { AudioMastering, EncoderPreference, MediaKind, ProjectSummary, RenderPreset, ScreenForgeProject } from "../../../src/browser-engine.js";
+import {
+  type AudioMastering,
+  type EncoderPreference,
+  type MediaKind,
+  type ProjectSummary,
+  type RenderPreset,
+  SCREENFORGE_VERSION,
+  type ScreenForgeProject,
+} from "../../../src/browser-engine.js";
 
 export interface StudioHealth {
   ok: boolean;
@@ -50,7 +58,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: "screenforge",
-        version: "0.4.0",
+        version: SCREENFORGE_VERSION,
         mode: "browser-offline",
         ffmpegAvailable: false,
       };
@@ -60,7 +68,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
       return {
         ok: true,
         name: data.name ?? "screenforge",
-        version: data.version ?? "0.4.0",
+        version: data.version ?? SCREENFORGE_VERSION,
         mode: "local-studio",
         ffmpegAvailable: Boolean(data.ffmpegAvailable),
         ffmpegVersion: data.ffmpegVersion ?? null,
@@ -73,7 +81,7 @@ export async function probeStudioHealth(): Promise<StudioHealth> {
   return {
     ok: true,
     name: "screenforge",
-    version: "0.4.0",
+    version: SCREENFORGE_VERSION,
     mode: "browser-offline",
     ffmpegAvailable: false,
   };

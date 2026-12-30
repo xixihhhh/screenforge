@@ -4,6 +4,15 @@ All notable changes to **ScreenForge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- **Device Bezels & Curated Studio Wallpapers**: Added canonical `none`, `macos-window` (red/yellow/green window controls & titlebar), `browser-chrome` (address bar + vector HTTPS security lock icon & custom URL), and `phone-frame` (rounded chassis with top earpiece/camera island & home indicator) while keeping legacy aliases (`macos`, `browser`, `phone`, `minimal`) backward-compatible. Expanded studio wallpapers to 12 presets (`nordic-mist`, `emerald-dusk`, `sunset-clay`, `solid-graphite`, plus existing editorial gradients, grid, pure white, and custom image upload).
+- **Velocity-Driven 3D Perspective Tilt**: Added a deterministic, critically damped 3D perspective pitch/yaw tilt driven by the 120 Hz spring camera velocity (`projectTilt3DPoint`, `buildTilt3DMatrix`, `computeVelocityTilt3D`), rendered via seam-free subdivided perspective mesh + directional specular edge highlight in both Canvas preview and FFmpeg export. Configurable toggle and strength (`0..1`) with zero jitter.
+- **Smooth Keystroke HUD Overlay**: Added cubic smoothstep fade-in/fade-out envelopes (`evaluateKeystrokeEnvelope`), sculpted high-contrast keycaps, configurable `bottom-left` / `bottom-center` / `bottom-right` placement and display duration (`450..4000 ms`), and whitelisted timestamped shortcut import (`⌘K`, `⇧⌘P`, `Enter`, etc.) in `telemetry/import.ts`.
+- **CLI & 9-Tool MCP Parity**: Added `screenforge present` plus `--bezel`, `--wallpaper`, `--tilt-3d`, `--tilt-strength`, `--keystroke-hud`, `--keystroke-position`, and `--keystroke-duration` across CLI commands, and exposed the 9th MCP tool `set_studio_presentation` (plus presentation overrides on `compile_ffmpeg_plan` and `render_project`).
+- **PWA Cache Upgrade**: Bumped Service Worker cache version to `screenforge-pwa-v0.5.0-sw4-*` while retaining `cache: "reload"` and strict self-referential canonical URLs.
+
 ## [0.4.0] - 2026-12-27
 
 - Probe VideoToolbox, NVENC and VAAPI by encoding frames and retry a failed MP4 job with libx264. Receipts include the actual encoder and mastering mode.

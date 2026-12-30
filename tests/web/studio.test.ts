@@ -140,6 +140,23 @@ describe("Cinema Stage Geometry & Bilingual i18n", () => {
     expect(fullLayout.contentW).toBeCloseTo(1280, 0);
   });
 
+  it("applies studio presentation edits consistently for bezels, 3D tilt, and keystroke HUD", () => {
+    const demo = createDemoProject();
+    const styled = updateStageStyle(demo, {
+      windowFrame: "browser-chrome",
+      windowUrl: "https://app.screenforge.dev",
+      tilt3dEnabled: true,
+      tilt3dStrength: 0.75,
+    });
+    expect(styled.stage.windowFrame).toBe("browser-chrome");
+    expect(styled.stage.tilt3dStrength).toBe(0.75);
+    expect(computeStageLayout(styled, 1280, 720).titleBarH).toBeGreaterThan(0);
+
+    const phone = updateStageStyle(demo, { windowFrame: "phone-frame" });
+    const phoneLayout = computeStageLayout(phone, 1280, 720);
+    expect(phoneLayout.frameW / phoneLayout.frameH).toBeCloseTo(9 / 16, 4);
+  });
+
   it("maintains exact key parity between English and Chinese locales and formats timecodes", () => {
     const enKeys = Object.keys(MESSAGES.en).sort();
     const zhKeys = Object.keys(MESSAGES.zh).sort();

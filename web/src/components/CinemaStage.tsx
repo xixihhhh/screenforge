@@ -191,6 +191,16 @@ export function CinemaStage({
                   </strong>
                 </div>
               )}
+              {frame.tilt3d?.enabled &&
+                (Math.abs(frame.tilt3d.yawDeg) > 0.08 || Math.abs(frame.tilt3d.pitchDeg) > 0.08) && (
+                  <div className="telemetry-chip tabular hide-mobile" data-testid="tilt-readout">
+                    <span>{t.tiltBadge}</span>
+                    <strong style={{ color: "#34D399" }}>
+                      {frame.tilt3d.yawDeg >= 0 ? "+" : ""}
+                      {frame.tilt3d.yawDeg.toFixed(1)}°
+                    </strong>
+                  </div>
+                )}
             </div>
           </div>
         </div>

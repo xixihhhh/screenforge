@@ -38,7 +38,7 @@ function runProcess(
   });
 }
 
-describe("CLI & 8-Tool Stdio MCP Server", () => {
+describe("CLI & 9-Tool Stdio MCP Server", () => {
   let workDir: string;
 
   beforeAll(() => {
@@ -49,7 +49,7 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it("prints version 0.4.0 and complete help text", async () => {
+  it("prints version 0.5.0 and complete help text", async () => {
     let out = "";
     let err = "";
     const codeV = await runCli(["--version"], {
@@ -67,6 +67,7 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
     });
     expect(codeH).toBe(0);
     expect(helpOut).toContain("screenforge studio");
+    expect(helpOut).toContain("screenforge present");
     expect(helpOut).toContain("screenforge render");
     expect(helpOut).toContain("screenforge auto-zoom");
     expect(helpOut).toContain("screenforge silence-cut");
@@ -147,19 +148,20 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
 
     const res = await runProcess(process.execPath, [symlinkBin, "--version"]);
     expect(res.code).toBe(0);
-    expect(res.stdout.trim()).toBe("0.4.0");
+    expect(res.stdout.trim()).toBe("0.5.0");
   });
 
-  it("exposes all exact 8 MCP tools in tools/list", async () => {
+  it("exposes all exact 9 MCP tools in tools/list", async () => {
     const initRes = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" });
     expect((initRes?.result as { serverInfo: { name: string } }).serverInfo.name).toBe("screenforge");
 
     const listRes = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tools = (listRes?.result as { tools: Array<{ name: string }> }).tools;
-    expect(tools.length).toBe(8);
-    expect(SCREENFORGE_MCP_TOOLS.length).toBe(8);
+    expect(tools.length).toBe(9);
+    expect(SCREENFORGE_MCP_TOOLS.length).toBe(9);
     expect(tools.map((t) => t.name)).toEqual([
       "create_demo_project",
+      "set_studio_presentation",
       "generate_auto_zoom",
       "evaluate_camera_path",
       "detect_silence_cuts",
@@ -170,7 +172,7 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
     ]);
   });
 
-  it("executes all 8 MCP tools cleanly via handleMcpRequest", async () => {
+  it("executes all 9 MCP tools cleanly via handleMcpRequest", async () => {
     const demoFile = join(workDir, "mcp-demo.sforge.json");
     const call = async (name: string, args: Record<string, unknown>) => {
       const res = await handleMcpRequest({
@@ -186,6 +188,21 @@ describe("CLI & 8-Tool Stdio MCP Server", () => {
 
     const r1 = await call("create_demo_project", { outputPath: demoFile });
     expect(r1.outputPath).toBe(demoFile);
+
+    const r1b = await call("set_studio_presentation", {
+      projectPath: demoFile,
+      outputPath: demoFile,
+      bezel: "browser-chrome",
+      windowUrl: "https://studio.screenforge.dev/demo",
+      wallpaperPreset: "emerald-dusk",
+      tilt3dEnabled: true,
+      tilt3dStrength: 0.7,
+      keystrokeEnabled: true,
+      keystrokePosition: "bottom-right",
+      keystrokeDisplayMs: 1600,
+    });
+    expect((r1b.stage as { windowFrame: string }).windowFrame).toBe("browser-chrome");
+    expect((r1b.stage as { tilt3dStrength: number }).tilt3dStrength).toBe(0.7);
 
     const r2 = await call("generate_auto_zoom", { cursorTrack: createDemoCursorTrack() });
     expect((r2.zoomClips as unknown[]).length).toBeGreaterThanOrEqual(3);

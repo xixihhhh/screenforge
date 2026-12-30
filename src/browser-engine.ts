@@ -10,27 +10,35 @@
 export {
   SCREENFORGE_VERSION,
   SCREENFORGE_SCHEMA_VERSION,
+  DEVICE_BEZEL_STYLES,
   SPRING_PRESETS,
   WALLPAPER_PRESETS,
   clamp,
   resolveOutputDimensions,
+  normalizeWindowFrame,
+  resolveDeviceBezel,
+  defaultKeystrokeHudConfig,
   defaultStageStyle,
   defaultWebcamTrack,
   validateProject,
   validateRedactionMasks,
   normalizeProject,
+  applyStudioPresentation,
 } from "./types/project.js";
 
 export type {
   AspectRatio,
   SpringPreset,
   SpringPresetSpec,
+  DeviceBezelStyle,
   WindowFrameStyle,
   WallpaperPresetId,
   WallpaperPresetSpec,
   WebcamCorner,
   WebcamShape,
   KeystrokePosition,
+  KeystrokeHudConfig,
+  StudioPresentationPatch,
   RenderPreset,
   CursorEventKind,
   ModifierKey,
@@ -77,7 +85,15 @@ export {
   FIXED_PHYSICS_HZ,
   FIXED_STEP_SEC,
   DEFAULT_RIPPLE_DURATION_MS,
+  MAX_TILT_YAW_DEG,
+  MAX_TILT_PITCH_DEG,
+  TILT_PERSPECTIVE_Z,
   stepSpring1D,
+  projectTilt3DPoint,
+  buildTilt3DMatrix,
+  buildTilt3DState,
+  computeVelocityTilt3D,
+  evaluateKeystrokeEnvelope,
   clampCameraViewport,
   sampleRawCursorAt,
   evaluateCameraTimeline,
@@ -88,6 +104,10 @@ export {
 export type {
   Spring1DState,
   SpringParams,
+  Tilt3DPoint2D,
+  Tilt3DMatrix2D,
+  CameraTilt3DState,
+  KeystrokeEnvelope,
   CameraViewport,
   ClampedCameraTransform,
   ClickRippleState,
@@ -99,12 +119,14 @@ export type {
 export { startPageRecorder } from "./telemetry/page-recorder.js";
 export type { PageTelemetry, PageRecording } from "./telemetry/page-recorder.js";
 export { parsePageTelemetry, importPageTelemetry, telemetryEdits } from "./telemetry/import.js";
+export type { PageKeystrokeEvent, ParsedPageTelemetry, TelemetryImportOptions } from "./telemetry/import.js";
 
 export { isShortcutKey, safeCursorEvents } from "./engine/cursor-privacy.js";
 
 export {
   formatKeySymbol,
   formatShortcutTokens,
+  parseShortcutString,
   parseCursorTrack,
   generateKeystrokeClips,
   generateAutoZoom,

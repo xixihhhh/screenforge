@@ -22,6 +22,62 @@ import { getTimelineDurationMs, mapTimelineToSourceMs } from "./timeline.js";
 export const FIXED_PHYSICS_HZ = 120;
 export const FIXED_STEP_SEC = 1 / FIXED_PHYSICS_HZ;
 export const DEFAULT_RIPPLE_DURATION_MS = 520;
+export const MAX_TILT_YAW_DEG = 8.5;
+export const MAX_TILT_PITCH_DEG = 6.5;
+export const TILT_PERSPECTIVE_Z = 3.2;
+
+export interface Tilt3DPoint2D {
+  x: number;
+  y: number;
+  w: number;
+}
+
+export interface Tilt3DMatrix2D {
+  /** Row-major 3x3 projective homography mapping normalized card [-1,1]^2 -> stage offset */
+  homography: [number, number, number, number, number, number, number, number, number];
+  /** Best-fit affine transform coefficients (a, b, c, d, e, f) */
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+  /** Uniform scale factor <= 1 keeping all projected corners inside card bounds */
+  fitScale: number;
+  /** Projected 4 corners in normalized card space [-1..1] */
+  corners: {
+    topLeft: Tilt3DPoint2D;
+    topRight: Tilt3DPoint2D;
+    bottomRight: Tilt3DPoint2D;
+    bottomLeft: Tilt3DPoint2D;
+  };
+}
+
+export interface CameraTilt3DState {
+  enabled: boolean;
+  strength: number;
+  /** X-axis rotation in degrees, clamped strictly within [-MAX_TILT_PITCH_DEG, MAX_TILT_PITCH_DEG] */
+  pitchDeg: number;
+  /** Y-axis rotation in degrees, clamped strictly within [-MAX_TILT_YAW_DEG, MAX_TILT_YAW_DEG] */
+  yawDeg: number;
+  /** Specular edge highlight intensity in [0, 1] */
+  specularStrength: number;
+  /** Virtual studio key-light highlight angle in radians */
+  highlightAngleRad: number;
+  /** Deterministic perspective projection matrix & corner bounds */
+  matrix: Tilt3DMatrix2D;
+}
+
+export interface KeystrokeEnvelope {
+  visible: boolean;
+  /** Smoothstep-eased opacity in [0, 1] */
+  opacity: number;
+  /** Normalized vertical enter/exit lift in [-0.35, 1] */
+  offsetYNorm: number;
+  /** Subtle scale-in factor in [0.94, 1] */
+  scale: number;
+  phase: "hidden" | "fade-in" | "hold" | "fade-out";
+}
 
 export interface Spring1DState {
   value: number;
@@ -95,6 +151,8 @@ export interface CameraFrameState {
   motionBlurMagnitude: number;
   /** Motion blur direction in radians */
   motionBlurAngleRad: number;
+  /** Velocity-driven subtle 3D perspective tilt state */
+  tilt3d: CameraTilt3DState;
   cursor: CameraCursorState;
   activeRipples: ClickRippleState[];
   activeZoomClipId: string | null;
@@ -117,6 +175,216 @@ const CURSOR_SMOOTHING_SPRING: SpringParams = {
   damping: 38,
   mass: 1.0,
 };
+
+/** Strictly critically-damped (zeta ~= 1.006) tilt spring: zero overshoot, zero jitter. */
+const TILT_SMOOTHING_SPRING: SpringParams = {
+  stiffness: 180,
+  damping: 27,
+  mass: 1.0,
+};
+
+/**
+ * Projects a normalized card coordinate `(u, v)` in `[-1, 1]^2` under pitch (X) and yaw (Y)
+ * perspective rotation with guaranteed positive homogeneous denominator `w >= 0.5`.
+ */
+export function projectTilt3DPoint(
+  u: number,
+  v: number,
+  pitchRad: number,
+  yawRad: number,
+  perspectiveZ: number = TILT_PERSPECTIVE_Z,
+): Tilt3DPoint2D {
+  const safeU = Number.isFinite(u) ? u : 0;
+  const safeV = Number.isFinite(v) ? v : 0;
+  const safeD = Math.max(1.8, Number.isFinite(perspectiveZ) ? perspectiveZ : TILT_PERSPECTIVE_Z);
+  const cosP = Math.cos(pitchRad);
+  const sinP = Math.sin(pitchRad);
+  const cosY = Math.cos(yawRad);
+  const sinY = Math.sin(yawRad);
+
+  const x3 = safeU * cosY;
+  const y3 = safeU * sinP * sinY + safeV * cosP;
+  const z3 = -safeU * cosP * sinY + safeV * sinP;
+  const w = Math.max(0.5, 1 - z3 / safeD);
+  return {
+    x: x3 / w,
+    y: y3 / w,
+    w,
+  };
+}
+
+/**
+ * Builds the deterministic 3x3 projective homography, affine approximation, fit scale,
+ * and 4 projected corner coordinates for a bounded `(pitchDeg, yawDeg)` tilt.
+ */
+export function buildTilt3DMatrix(
+  pitchDeg: number,
+  yawDeg: number,
+  perspectiveZ: number = TILT_PERSPECTIVE_Z,
+): Tilt3DMatrix2D {
+  const clampedPitch = clamp(Number.isFinite(pitchDeg) ? pitchDeg : 0, -MAX_TILT_PITCH_DEG, MAX_TILT_PITCH_DEG);
+  const clampedYaw = clamp(Number.isFinite(yawDeg) ? yawDeg : 0, -MAX_TILT_YAW_DEG, MAX_TILT_YAW_DEG);
+  const pitchRad = (clampedPitch * Math.PI) / 180;
+  const yawRad = (clampedYaw * Math.PI) / 180;
+  const safeD = Math.max(1.8, Number.isFinite(perspectiveZ) ? perspectiveZ : TILT_PERSPECTIVE_Z);
+
+  const cosP = Math.cos(pitchRad);
+  const sinP = Math.sin(pitchRad);
+  const cosY = Math.cos(yawRad);
+  const sinY = Math.sin(yawRad);
+
+  const nz = (v: number) => (Object.is(v, -0) ? 0 : v);
+  const homography: [number, number, number, number, number, number, number, number, number] = [
+    nz(cosY),
+    0,
+    0,
+    nz(sinP * sinY),
+    nz(cosP),
+    0,
+    nz((cosP * sinY) / safeD),
+    nz(-sinP / safeD),
+    1,
+  ];
+
+  const topLeft = projectTilt3DPoint(-1, -1, pitchRad, yawRad, safeD);
+  const topRight = projectTilt3DPoint(1, -1, pitchRad, yawRad, safeD);
+  const bottomRight = projectTilt3DPoint(1, 1, pitchRad, yawRad, safeD);
+  const bottomLeft = projectTilt3DPoint(-1, 1, pitchRad, yawRad, safeD);
+
+  const maxExtent = Math.max(
+    1,
+    Math.abs(topLeft.x),
+    Math.abs(topLeft.y),
+    Math.abs(topRight.x),
+    Math.abs(topRight.y),
+    Math.abs(bottomRight.x),
+    Math.abs(bottomRight.y),
+    Math.abs(bottomLeft.x),
+    Math.abs(bottomLeft.y),
+  );
+  const fitScale = 1 / maxExtent;
+
+  return {
+    homography,
+    a: cosY * fitScale,
+    b: sinP * sinY * fitScale,
+    c: 0,
+    d: cosP * fitScale,
+    e: 0,
+    f: 0,
+    fitScale,
+    corners: { topLeft, topRight, bottomRight, bottomLeft },
+  };
+}
+
+/**
+ * Constructs a complete bounded `CameraTilt3DState` from smoothed `(pitchDeg, yawDeg)`.
+ */
+export function buildTilt3DState(
+  pitchDeg: number,
+  yawDeg: number,
+  strength: number,
+  enabled: boolean,
+): CameraTilt3DState {
+  const safeStrength = enabled ? clamp(Number.isFinite(strength) ? strength : 0, 0, 1) : 0;
+  if (!enabled || safeStrength <= 1e-6) {
+    return {
+      enabled: false,
+      strength: clamp(Number.isFinite(strength) ? strength : 0, 0, 1),
+      pitchDeg: 0,
+      yawDeg: 0,
+      specularStrength: 0,
+      highlightAngleRad: 0,
+      matrix: buildTilt3DMatrix(0, 0),
+    };
+  }
+  const safePitch = clamp(Number.isFinite(pitchDeg) ? pitchDeg : 0, -MAX_TILT_PITCH_DEG, MAX_TILT_PITCH_DEG);
+  const safeYaw = clamp(Number.isFinite(yawDeg) ? yawDeg : 0, -MAX_TILT_YAW_DEG, MAX_TILT_YAW_DEG);
+  const normMag = Math.hypot(safeYaw / MAX_TILT_YAW_DEG, safePitch / MAX_TILT_PITCH_DEG);
+  const specularStrength = clamp(normMag * (0.45 + 0.55 * safeStrength), 0, 1);
+  const highlightAngleRad = normMag > 1e-5 ? Math.atan2(safePitch, safeYaw) : 0;
+  return {
+    enabled: true,
+    strength: safeStrength,
+    pitchDeg: safePitch,
+    yawDeg: safeYaw,
+    specularStrength,
+    highlightAngleRad,
+    matrix: buildTilt3DMatrix(safePitch, safeYaw),
+  };
+}
+
+/**
+ * Pure deterministic velocity -> 3D tilt mapping using smooth bounded `tanh` saturation.
+ * Strictly zero jitter and asymptotically bounded for any finite or non-finite velocity input.
+ */
+export function computeVelocityTilt3D(
+  vx: number,
+  vy: number,
+  scaleVelocity: number,
+  strength: number,
+  enabled = true,
+): CameraTilt3DState {
+  const safeStrength = enabled ? clamp(Number.isFinite(strength) ? strength : 0, 0, 1) : 0;
+  if (!enabled || safeStrength <= 1e-6) {
+    return buildTilt3DState(0, 0, strength, false);
+  }
+  const safeVx = Number.isFinite(vx) ? vx : 0;
+  const safeVy = Number.isFinite(vy) ? vy : 0;
+  const safeSv = Number.isFinite(scaleVelocity) ? scaleVelocity : 0;
+  const yawDeg = Math.tanh(safeVx * 1.45) * MAX_TILT_YAW_DEG * safeStrength;
+  const pitchDeg = Math.tanh(-safeVy * 1.45 + safeSv * 0.14) * MAX_TILT_PITCH_DEG * safeStrength;
+  return buildTilt3DState(pitchDeg, yawDeg, safeStrength, true);
+}
+
+/**
+ * Deterministic smoothstep fade-in / hold / fade-out envelope for Keystroke HUD capsules.
+ */
+export function evaluateKeystrokeEnvelope(
+  clip: Pick<KeystrokeClip, "startMs" | "endMs">,
+  sourceMs: number,
+  fadeMs = 180,
+): KeystrokeEnvelope {
+  if (!Number.isFinite(sourceMs) || sourceMs < clip.startMs || sourceMs > clip.endMs) {
+    return { visible: false, opacity: 0, offsetYNorm: 1, scale: 0.94, phase: "hidden" };
+  }
+  const duration = Math.max(1, clip.endMs - clip.startMs);
+  const effFade = clamp(Number.isFinite(fadeMs) ? fadeMs : 180, 1, duration * 0.45);
+  const elapsed = sourceMs - clip.startMs;
+  const remaining = clip.endMs - sourceMs;
+  const smoothstep = (t: number) => {
+    const u = clamp(t, 0, 1);
+    return u * u * (3 - 2 * u);
+  };
+
+  if (elapsed < effFade) {
+    const e = smoothstep(elapsed / effFade);
+    return {
+      visible: e > 0.001,
+      opacity: e,
+      offsetYNorm: 1 - e,
+      scale: 0.94 + 0.06 * e,
+      phase: "fade-in",
+    };
+  }
+  if (remaining < effFade) {
+    const e = smoothstep(remaining / effFade);
+    return {
+      visible: e > 0.001,
+      opacity: e,
+      offsetYNorm: -0.35 * (1 - e),
+      scale: 0.96 + 0.04 * e,
+      phase: "fade-out",
+    };
+  }
+  return {
+    visible: true,
+    opacity: 1,
+    offsetYNorm: 0,
+    scale: 1,
+    phase: "hold",
+  };
+}
 
 /**
  * Single fixed-timestep semi-implicit Euler integration step for a 2nd-order damped spring.
@@ -319,6 +587,10 @@ export function* iterateCameraFrames(
   let camScale: Spring1DState = { value: 1.0, velocity: 0 };
   let curX: Spring1DState = { value: initialCursor.x, velocity: 0 };
   let curY: Spring1DState = { value: initialCursor.y, velocity: 0 };
+  let tiltPitch: Spring1DState = { value: 0, velocity: 0 };
+  let tiltYaw: Spring1DState = { value: 0, velocity: 0 };
+  const tiltEnabled = project.stage.tilt3dEnabled !== false;
+  const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
 
   let activePreset: SpringPreset = "smooth";
   const frameIntervalMs = 1000 / safeFps;
@@ -362,6 +634,15 @@ export function* iterateCameraFrames(
       camX = stepSpring1D(camX, clampedTarget.cx, params, FIXED_STEP_SEC);
       camY = stepSpring1D(camY, clampedTarget.cy, params, FIXED_STEP_SEC);
       camScale = stepSpring1D(camScale, clampedTarget.scale, params, FIXED_STEP_SEC);
+
+      if (tiltEnabled && tiltStrength > 1e-6) {
+        const targetTilt = computeVelocityTilt3D(camX.velocity, camY.velocity, camScale.velocity, tiltStrength, true);
+        tiltPitch = stepSpring1D(tiltPitch, targetTilt.pitchDeg, TILT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+        tiltYaw = stepSpring1D(tiltYaw, targetTilt.yawDeg, TILT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      } else {
+        tiltPitch = { value: 0, velocity: 0 };
+        tiltYaw = { value: 0, velocity: 0 };
+      }
     }
   };
 
@@ -397,6 +678,7 @@ export function* iterateCameraFrames(
       scaleVelocity: camScale.velocity,
       motionBlurMagnitude,
       motionBlurAngleRad,
+      tilt3d: buildTilt3DState(tiltPitch.value, tiltYaw.value, tiltStrength, tiltEnabled),
       cursor: {
         x: clamp(curX.value, 0, 1),
         y: clamp(curY.value, 0, 1),
@@ -433,6 +715,10 @@ export function evaluateCameraAt(
   let camScale: Spring1DState = { value: 1.0, velocity: 0 };
   let curX: Spring1DState = { value: initialCursor.x, velocity: 0 };
   let curY: Spring1DState = { value: initialCursor.y, velocity: 0 };
+  let tiltPitch: Spring1DState = { value: 0, velocity: 0 };
+  let tiltYaw: Spring1DState = { value: 0, velocity: 0 };
+  const tiltEnabled = project.stage.tilt3dEnabled !== false;
+  const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
   let activePreset: SpringPreset = "smooth";
 
   const stepMs = FIXED_STEP_SEC * 1000;
@@ -467,6 +753,15 @@ export function evaluateCameraAt(
     camX = stepSpring1D(camX, clampedTarget.cx, params, FIXED_STEP_SEC);
     camY = stepSpring1D(camY, clampedTarget.cy, params, FIXED_STEP_SEC);
     camScale = stepSpring1D(camScale, clampedTarget.scale, params, FIXED_STEP_SEC);
+
+    if (tiltEnabled && tiltStrength > 1e-6) {
+      const targetTilt = computeVelocityTilt3D(camX.velocity, camY.velocity, camScale.velocity, tiltStrength, true);
+      tiltPitch = stepSpring1D(tiltPitch, targetTilt.pitchDeg, TILT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      tiltYaw = stepSpring1D(tiltYaw, targetTilt.yawDeg, TILT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+    } else {
+      tiltPitch = { value: 0, velocity: 0 };
+      tiltYaw = { value: 0, velocity: 0 };
+    }
   }
 
   const mapping = mapTimelineToSourceMs(project.videoSegments, clampedMs);
@@ -496,6 +791,7 @@ export function evaluateCameraAt(
     scaleVelocity: camScale.velocity,
     motionBlurMagnitude,
     motionBlurAngleRad,
+    tilt3d: buildTilt3DState(tiltPitch.value, tiltYaw.value, tiltStrength, tiltEnabled),
     cursor: {
       x: clamp(curX.value, 0, 1),
       y: clamp(curY.value, 0, 1),
@@ -548,6 +844,8 @@ export function createCameraEvaluator(
       const vx = lerp(a.vx, b.vx);
       const vy = lerp(a.vy, b.vy);
       const speed = Math.hypot(vx, vy);
+      const tiltEnabled = project.stage.tilt3dEnabled !== false;
+      const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
 
       return {
         timelineMs: clampedMs,
@@ -562,6 +860,12 @@ export function createCameraEvaluator(
         scaleVelocity: lerp(a.scaleVelocity, b.scaleVelocity),
         motionBlurMagnitude: lerp(a.motionBlurMagnitude, b.motionBlurMagnitude),
         motionBlurAngleRad: speed > 1e-4 ? Math.atan2(vy, vx) : a.motionBlurAngleRad,
+        tilt3d: buildTilt3DState(
+          lerp(a.tilt3d.pitchDeg, b.tilt3d.pitchDeg),
+          lerp(a.tilt3d.yawDeg, b.tilt3d.yawDeg),
+          tiltStrength,
+          tiltEnabled,
+        ),
         cursor: {
           x: clamp(lerp(a.cursor.x, b.cursor.x), 0, 1),
           y: clamp(lerp(a.cursor.y, b.cursor.y), 0, 1),

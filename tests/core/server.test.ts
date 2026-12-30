@@ -47,7 +47,7 @@ describe("Studio HTTP + SSE Server (`screenforge studio`)", () => {
     const data = (await res.json()) as Record<string, unknown>;
     expect(data.ok).toBe(true);
     expect(data.name).toBe("screenforge");
-    expect(data.version).toBe("0.4.0");
+    expect(data.version).toBe("0.5.0");
     expect(data.mode).toBe("local-studio");
     expect(data.ffmpegAvailable).toBe(true);
     expect(data.projectCount).toBeGreaterThanOrEqual(1);

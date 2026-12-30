@@ -139,6 +139,104 @@ export function formatShortcutTokens(key: string, modifiers: readonly ModifierKe
   return tokens;
 }
 
+const NAMED_ACTION_KEYS: Record<string, string> = {
+  enter: "Enter",
+  return: "Enter",
+  "↵": "Enter",
+  escape: "Escape",
+  esc: "Escape",
+  tab: "Tab",
+  "⇥": "Tab",
+  space: "Space",
+  backspace: "Backspace",
+  "⌫": "Backspace",
+  delete: "Delete",
+  "⌦": "Delete",
+  arrowup: "ArrowUp",
+  up: "ArrowUp",
+  "↑": "ArrowUp",
+  arrowdown: "ArrowDown",
+  down: "ArrowDown",
+  "↓": "ArrowDown",
+  arrowleft: "ArrowLeft",
+  left: "ArrowLeft",
+  "←": "ArrowLeft",
+  arrowright: "ArrowRight",
+  right: "ArrowRight",
+  "→": "ArrowRight",
+  home: "Home",
+  end: "End",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+};
+
+const MODIFIER_TOKEN_ALIASES: Record<string, ModifierKey> = {
+  "⌘": "Meta",
+  cmd: "Meta",
+  command: "Meta",
+  meta: "Meta",
+  super: "Meta",
+  "⇧": "Shift",
+  shift: "Shift",
+  "⌥": "Alt",
+  alt: "Alt",
+  option: "Alt",
+  opt: "Alt",
+  "⌃": "Ctrl",
+  ctrl: "Ctrl",
+  control: "Ctrl",
+};
+
+/**
+ * Strictly parses a shortcut chord or named action key string (e.g. `⌘K`, `⇧⌘P`,
+ * `Ctrl+Shift+P`, `Enter`) into canonical HUD keycap tokens. Rejects ordinary text.
+ */
+export function parseShortcutString(raw: unknown): string[] | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 32) return null;
+
+  const mods: ModifierKey[] = [];
+  let rest = trimmed;
+  // Support compact glyph chords like "⌘K", "⇧⌘P", "⌃⌥↵"
+  if (/^[⌘⇧⌥⌃]+/.test(rest) && !/[+\s]/.test(rest)) {
+    const chars = [...rest];
+    let i = 0;
+    while (i < chars.length && MODIFIER_TOKEN_ALIASES[chars[i]!]) {
+      const m = MODIFIER_TOKEN_ALIASES[chars[i]!]!;
+      if (!mods.includes(m)) mods.push(m);
+      i++;
+    }
+    rest = chars.slice(i).join("");
+  } else {
+    const parts = rest.split(/[\s+]+/).filter(Boolean);
+    if (parts.length > 5) return null;
+    const keyParts: string[] = [];
+    for (const part of parts) {
+      const mod = MODIFIER_TOKEN_ALIASES[part.toLowerCase()];
+      if (mod) {
+        if (!mods.includes(mod)) mods.push(mod);
+      } else {
+        keyParts.push(part);
+      }
+    }
+    if (keyParts.length !== 1) return null;
+    rest = keyParts[0]!;
+  }
+
+  const lower = rest.toLowerCase();
+  const named = NAMED_ACTION_KEYS[lower] ?? (/^f(?:[1-9]|1[0-9]|2[0-4])$/i.test(rest) ? rest.toUpperCase() : null);
+  if (named) {
+    return formatShortcutTokens(named, mods);
+  }
+  if (/^[a-zA-Z0-9]$/.test(rest)) {
+    const hasCmdOrCtrl = mods.includes("Meta") || (mods.includes("Ctrl") && !mods.includes("Alt"));
+    if (!hasCmdOrCtrl) return null;
+    return formatShortcutTokens(rest.toLowerCase(), mods);
+  }
+  return null;
+}
+
 /**
  * Validates and normalizes raw `.cursor-track.json` input (string or object).
  */

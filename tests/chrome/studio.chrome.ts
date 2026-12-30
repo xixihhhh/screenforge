@@ -83,6 +83,95 @@ async function checkLayout(page: Page) {
 }
 
 describe("Installed Chrome", () => {
+  it("switches all 4 device bezels, toggles velocity 3D tilt, previews keystroke HUD, and passes 1440/390 EN/ZH checks", async () => {
+    const studio = await startStudioServer({
+      port,
+      staticDir: resolve("docs"),
+      dbPath: join(workDir, "presentation/projects.sqlite"),
+    });
+    let tab: Page | undefined;
+    try {
+      const { page, errors } = await open(studio.baseUrl);
+      tab = page;
+      await page.locator(".project-select").waitFor();
+
+      // 1. Live-switch all 4 device bezels and verify canvas visual output changes for each
+      const canvasHashes: string[] = [];
+      for (const frame of ["macos", "browser", "phone", "none"] as const) {
+        await page.getByTestId(`frame-${frame}`).click();
+        await page.waitForTimeout(80);
+        expect(await page.getByTestId(`frame-${frame}`).getAttribute("aria-pressed")).toBe("true");
+        const dataUrl = await page.getByTestId("cinema-stage-canvas").evaluate(
+          (el: HTMLCanvasElement) => el.toDataURL("image/png"),
+        );
+        canvasHashes.push(dataUrl);
+      }
+      expect(new Set(canvasHashes).size).toBe(4);
+      // Switch back to macos-window for tilt & HUD check
+      await page.getByTestId("frame-macos").click();
+
+      // 2. Toggle 3D perspective tilt & adjust strength slider
+      const tiltToggle = page.getByTestId("tilt-3d-toggle");
+      const tiltSlider = page.getByTestId("tilt-3d-strength");
+      expect(await tiltToggle.getAttribute("aria-pressed")).toBe("true");
+      await tiltSlider.fill("0.9");
+      await tiltSlider.dispatchEvent("input");
+      await tiltToggle.click();
+      expect(await tiltToggle.getAttribute("aria-pressed")).toBe("false");
+      await tiltToggle.click();
+      expect(await tiltToggle.getAttribute("aria-pressed")).toBe("true");
+
+      // 3. Open Keys & Text tab, switch HUD positions, adjust duration, insert & preview keystroke HUD capsule
+      await page.getByRole("tab", { name: "Keys & Text" }).click();
+      const hudToggle = page.getByTestId("keystroke-hud-toggle");
+      expect(await hudToggle.getAttribute("aria-pressed")).toBe("true");
+      await page.getByTestId("keystroke-pos-bottom-right").click();
+      expect(await page.getByTestId("keystroke-pos-bottom-right").getAttribute("aria-pressed")).toBe("true");
+      await page.getByTestId("insert-key-enter").click();
+      await page.waitForTimeout(100);
+      const hudPixels = await page.getByTestId("cinema-stage-canvas").evaluate((el: HTMLCanvasElement) => {
+        const ctx = el.getContext("2d")!;
+        const w = el.width;
+        const h = el.height;
+        const data = ctx.getImageData(Math.floor(w * 0.55), Math.floor(h * 0.65), Math.floor(w * 0.45), Math.floor(h * 0.35)).data;
+        let amber = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i]! > 180 && data[i + 1]! > 120 && data[i + 2]! < 110) amber++;
+        }
+        return amber;
+      });
+      expect(hudPixels).toBeGreaterThan(20);
+
+      // 4. Verify 1440px and 390px EN & ZH zero-overflow on both Studio and Playground + strict self-canonical
+      for (const lang of ["en", "zh"] as const) {
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.goto(`${studio.baseUrl}/?lang=${lang}`);
+          await page.getByTestId("open-export-btn").waitFor();
+          const studioCheck = await page.evaluate(() => ({
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+            canonical: document.querySelector('link[rel="canonical"]')?.getAttribute("href"),
+          }));
+          expect(studioCheck.overflow, `studio overflow ${lang}@${width}`).toBeLessThanOrEqual(0);
+          expect(studioCheck.canonical).toBe("https://xixihhhh.github.io/screenforge/");
+
+          await page.goto(`${studio.baseUrl}/redaction-playground.html?lang=${lang}`);
+          await page.locator("#split").waitFor();
+          const playgroundCheck = await page.evaluate(() => ({
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+            canonical: document.querySelector('link[rel="canonical"]')?.getAttribute("href"),
+          }));
+          expect(playgroundCheck.overflow, `playground overflow ${lang}@${width}`).toBeLessThanOrEqual(0);
+          expect(playgroundCheck.canonical).toBe("https://xixihhhh.github.io/screenforge/redaction-playground.html");
+        }
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await tab?.close();
+      await studio.close();
+    }
+  });
+
   it("requires consent on an owned page and imports only exact clicks, scroll and authorized shortcuts", async () => {
     const studio = await startStudioServer({ port, staticDir: resolve("docs"), dbPath: join(workDir, "events/projects.sqlite") });
     const page = await browser.newPage({ viewport: { width: 1440, height: 920 }, locale: "en-US" });

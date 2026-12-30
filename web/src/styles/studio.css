@@ -1376,9 +1376,27 @@ input[type="range"]::-webkit-slider-thumb {
 
 .seg-group.device-frames {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.device-frames .seg-btn { padding: 0 2px; }
+.device-frames .seg-btn { padding: 0 4px; }
+.quick-keys-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.keystroke-item-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
 .telemetry-offset { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .telemetry-offset input { width: 100px; color: var(--ink-primary); background: var(--bg-inset); border: 1px solid var(--rule); border-radius: 5px; padding: 5px; }
 .mastering-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }

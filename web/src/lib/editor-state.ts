@@ -7,11 +7,14 @@ import {
   type ScreenForgeProject,
   type SpringPreset,
   type StageStyle,
+  type StudioPresentationPatch,
   type WebcamPipTrack,
   type ZoomClip,
   applyAutoZoomToProject,
+  applyStudioPresentation,
   clamp,
   clampZoomClip,
+  defaultKeystrokeHudConfig,
   getTimelineDurationMs,
   mapTimelineToSourceMs,
   normalizeZoomClips,
@@ -221,6 +224,13 @@ export function updateStageStyle(
   };
 }
 
+export function applyStudioPresentationEdit(
+  project: ScreenForgeProject,
+  patch: StudioPresentationPatch,
+): ScreenForgeProject {
+  return applyStudioPresentation(project, patch);
+}
+
 export function updateWebcamTrack(
   project: ScreenForgeProject,
   patch: Partial<WebcamPipTrack>,
@@ -243,15 +253,16 @@ export function addCalloutAtPlayhead(
   const mapping = mapTimelineToSourceMs(project.videoSegments, timelineMs);
   const sourceMs = mapping ? mapping.sourceMs : timelineMs;
   const maxMs = Math.max(500, project.source.durationMs);
+  const hud = project.stage.keystrokeHud ?? defaultKeystrokeHudConfig();
   const startMs = clamp(Math.round(sourceMs), 0, Math.max(0, maxMs - 300));
-  const endMs = clamp(startMs + 1300, startMs + 300, maxMs);
+  const endMs = clamp(startMs + hud.displayMs, startMs + 300, maxMs);
   const nextClip: KeystrokeClip = {
     id: `key-${Date.now().toString(36).slice(-4)}`,
     startMs,
     endMs,
     keys,
     label,
-    position: "bottom-center",
+    position: hud.position,
     variant: "callout",
   };
   return {

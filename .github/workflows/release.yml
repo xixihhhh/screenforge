@@ -72,21 +72,13 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           TGZ="${{ steps.pack.outputs.tgz }}"
           SHA=$(awk '{print $1}' SHA256SUMS.txt)
-          cat > release-notes.md <<EOF
-          ## ScreenForge ${TAG}
-
-          Choose browser, macOS or phone framing. Drag mask handles on the source timeline, set a pixel margin and preview the result. Import consented demo-page clicks from .sforge-telemetry.json using the self-hosted page-recorder.js module.
-
-          Use --encoder auto for tested VideoToolbox, NVENC or VAAPI acceleration with software fallback. The JSON receipt records the actual encoder. Local voice presets --audio-mastering podcast-16lufs and clean-voice target −16 LUFS.
-
-          Draw a source mask in the Stage panel to hide a fixed area before spring zoom and motion blur. Timed masks use source milliseconds and protect neighboring samples during trims and retiming. Leave space around compressed edges. Rendered pixels are covered, but original media, project files and interchange exports can reveal the source. Review audio, webcam, shortcuts and captions separately.
-
-          Capture ignores recorder controls and ordinary typed characters. Only page-local shortcuts and pointer activity can enter the event track.
-
-          Local Studio stores recordings by SHA-256 and verifies them before rendering. The shared stage samples a 120 Hz spring camera per output frame and composites the cursor, clicks, window, webcam, shortcuts and captions.
-
-          Browser WebM preview uses WebCodecs at 30 fps with Opus audio. For H.264/AAC MP4 up to 4K or a two-pass GIF, install FFmpeg and ffprobe. Browser input telemetry is page-local. Keep original media beside exported project JSON for relinking.
-
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            cat "docs/releases/${TAG}.md" > release-notes.md
+            printf "\n\n" >> release-notes.md
+          else
+            printf "## ScreenForge %s\n\n" "$TAG" > release-notes.md
+          fi
+          cat >> release-notes.md <<EOF
           ### Live Offline Studio
           - https://xixihhhh.github.io/screenforge/
 

@@ -3,7 +3,13 @@
 import { spawn } from "node:child_process";
 import { createCanvas, ImageData, loadImage, type Canvas } from "@napi-rs/canvas";
 import { iterateCameraFrames } from "../engine/spring-camera.js";
-import { validateRedactionMasks, type RedactionMask, type ScreenForgeProject } from "../types/project.js";
+import {
+  defaultKeystrokeHudConfig,
+  normalizeWindowFrame,
+  validateRedactionMasks,
+  type RedactionMask,
+  type ScreenForgeProject,
+} from "../types/project.js";
 import type { CompiledFfmpegPlan } from "./ffmpeg-plan.js";
 import { renderStageFrame, sourceMaskBounds } from "./stage-renderer.js";
 
@@ -127,25 +133,36 @@ export async function* composeFrames(
   plan: CompiledFfmpegPlan,
   inputs: StageInputs,
 ): AsyncGenerator<Buffer> {
+  // Ensure studio presentation defaults (bezel, 3D tilt, keystroke HUD envelope) are resolved cleanly.
+  const preparedProject: ScreenForgeProject = {
+    ...project,
+    stage: {
+      ...project.stage,
+      windowFrame: normalizeWindowFrame(project.stage.windowFrame, "macos-window"),
+      tilt3dEnabled: project.stage.tilt3dEnabled ?? true,
+      tilt3dStrength: project.stage.tilt3dStrength ?? 0.45,
+      keystrokeHud: project.stage.keystrokeHud ?? defaultKeystrokeHudConfig(),
+    },
+  };
   const stage = createCanvas(plan.width, plan.height);
   // The browser and Skia expose the same Canvas 2D calls used by renderStageFrame.
   const ctx = stage.getContext("2d") as unknown as CanvasRenderingContext2D;
-  const video = inputs.video && decodeTimeline(ffmpegBin, inputs.video, project, plan.fps);
-  const webcam = inputs.webcam && decodeTimeline(ffmpegBin, inputs.webcam, project, plan.fps, true);
-  const wallpaper = project.stage.customWallpaperUrl;
+  const video = inputs.video && decodeTimeline(ffmpegBin, inputs.video, preparedProject, plan.fps);
+  const webcam = inputs.webcam && decodeTimeline(ffmpegBin, inputs.webcam, preparedProject, plan.fps, true);
+  const wallpaper = preparedProject.stage.customWallpaperUrl;
   let wallpaperImg: HTMLImageElement | undefined;
-  if (project.stage.wallpaperPreset === "custom" && wallpaper) {
+  if (preparedProject.stage.wallpaperPreset === "custom" && wallpaper) {
     if (!wallpaper.startsWith("data:image/")) throw new Error("Re-import the custom wallpaper before local rendering.");
     wallpaperImg = await loadImage(wallpaper) as unknown as HTMLImageElement;
   }
   let index = 0;
   try {
-    for (const frame of iterateCameraFrames(project, plan.fps)) {
+    for (const frame of iterateCameraFrames(preparedProject, plan.fps)) {
       if (index >= plan.frameCount) break;
       const main = await video?.next();
       const camera = await webcam?.next();
       if (main?.done || camera?.done) throw new Error("Media ended before the timeline. Check your trims.");
-      renderStageFrame(ctx, project, frame, plan.width, plan.height, {
+      renderStageFrame(ctx, preparedProject, frame, plan.width, plan.height, {
         videoEl: main?.value as unknown as HTMLCanvasElement | undefined,
         webcamEl: camera?.value as unknown as HTMLCanvasElement | undefined,
         wallpaperImg,

@@ -12,7 +12,7 @@ const assetsDir = join(docsDir, "assets");
 const apiDir = join(docsDir, "api");
 
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
-const version = pkg.version || "0.4.0";
+const version = pkg.version || "0.5.0";
 const homepage = "https://xixihhhh.github.io/screenforge/";
 
 mkdirSync(assetsDir, { recursive: true });
@@ -188,7 +188,7 @@ const hash = createHash("sha256")
   .digest("hex")
   .slice(0, 8);
 
-const cacheName = `screenforge-pwa-v${version}-sw3-${hash}`;
+const cacheName = `screenforge-pwa-v${version}-sw4-${hash}`;
 
 const swCode = `/* ScreenForge Offline-First Service Worker (${cacheName}) */
 const CACHE_NAME = ${JSON.stringify(cacheName)};
@@ -314,6 +314,7 @@ const html404 = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#0C0E12" />
     <title>ScreenForge — Redirecting to Studio</title>
     <style>
@@ -403,17 +404,19 @@ Local Studio stores projects in .screenforge/projects.sqlite and original media 
 ## Editing and export
 
 - Draw opaque source masks in Stage. redactionMasks uses normalized x, y, width and height before crop, zoom and blur. Times are source milliseconds with conservative boundary coverage. Check compressed edges, captions, keys, audio and webcam separately. Project files and interchange exports can expose the unmasked original.
-- The spring solver integrates at 120 Hz and drives a shared per-frame stage with cursor, clicks, window framing, shadows, motion blur, webcam PiP, keystrokes and captions.
+- The spring solver integrates at 120 Hz and drives a shared per-frame stage with Device Bezels (none, macos-window, browser-chrome with HTTPS lock, phone-frame with earpiece island), 12 studio wallpapers, velocity-driven 3D perspective tilt with specular edge highlight, cursor, clicks, shadows, motion blur, webcam PiP, smooth fade-in/out keystroke HUD capsules (bottom-left, bottom-center, bottom-right) and captions.
 - Auto Silence Cut intersects the active clips with silence ranges and restores a pre-cut snapshot. Single-clip mute produces silent audio.
 - Browser WebCodecs export writes 30 fps VP9 WebM previews up to 1280 pixels on the long edge with Opus when audio is available.
 - Local Studio and the CLI use FFmpeg, ffprobe and native Canvas for H.264/AAC MP4 up to 4K 60 fps, VP9 WebM and silent two-pass GIF. Font appearance can vary by host.
 - Export FCPXML 1.10, shot-manifest.json 1.0, SRT and VTT. Manifest source and source_tool are screenforge. Captions use output-time seconds. Source media must travel separately.
+- MCP exposes 9 stdio tools including set_studio_presentation to configure bezels, wallpapers, velocity 3D tilt and keystroke HUD consistently with CLI and Web Studio.
 
 ## Commands
 
     npx -y --package ${tgzUrl} screenforge --version
     npx -y --package ${tgzUrl} screenforge studio --port 4190
-    screenforge render edit.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30
+    screenforge present edit.sforge.json -o styled.sforge.json --bezel macos-window --tilt-3d on --tilt-strength 0.6 --keystroke-position bottom-right --keystroke-duration 1500
+    screenforge render styled.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30
     screenforge mcp
 `;
 writeFileSync(join(docsDir, "llms.txt"), llmsTxt, "utf8");

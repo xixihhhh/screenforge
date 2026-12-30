@@ -5,12 +5,13 @@
 
 import { safeCursorEvents } from "../engine/cursor-privacy.js";
 
-export const SCREENFORGE_VERSION = "0.4.0";
+export const SCREENFORGE_VERSION = "0.5.0";
 export const SCREENFORGE_SCHEMA_VERSION = "1.0" as const;
 
 export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:3";
 export type SpringPreset = "snappy" | "smooth" | "cinematic" | "mechanical";
-export type WindowFrameStyle = "macos" | "browser" | "phone" | "minimal" | "none";
+export type DeviceBezelStyle = "none" | "macos-window" | "browser-chrome" | "phone-frame";
+export type WindowFrameStyle = DeviceBezelStyle | "macos" | "browser" | "phone" | "minimal";
 export type WallpaperPresetId =
   | "alpine-slate"
   | "warm-paper"
@@ -19,7 +20,66 @@ export type WallpaperPresetId =
   | "bauhaus-grid"
   | "mesh-sand"
   | "pure-white"
+  | "nordic-mist"
+  | "emerald-dusk"
+  | "sunset-clay"
+  | "solid-graphite"
   | "custom";
+
+export const DEVICE_BEZEL_STYLES: readonly DeviceBezelStyle[] = [
+  "none",
+  "macos-window",
+  "browser-chrome",
+  "phone-frame",
+];
+
+const WINDOW_FRAME_ALIASES: Record<string, WindowFrameStyle> = {
+  none: "none",
+  frameless: "none",
+  minimal: "minimal",
+  macos: "macos",
+  "macos-window": "macos-window",
+  browser: "browser",
+  "browser-chrome": "browser-chrome",
+  phone: "phone",
+  "phone-frame": "phone-frame",
+};
+
+/** Validates a device bezel or legacy window frame identifier. */
+export function normalizeWindowFrame(
+  raw: unknown,
+  fallback: WindowFrameStyle = "macos-window",
+): WindowFrameStyle {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  if (typeof raw !== "string") {
+    throw new Error("Choose none, macos-window, browser-chrome, or phone-frame for the device bezel.");
+  }
+  const normalized = WINDOW_FRAME_ALIASES[raw.trim().toLowerCase()];
+  if (!normalized) {
+    throw new Error(`Unknown device bezel '${raw}'. Choose none, macos-window, browser-chrome, or phone-frame.`);
+  }
+  return normalized;
+}
+
+/** Resolves both canonical DeviceBezelStyle names and legacy aliases to one renderer branch. */
+export function resolveDeviceBezel(frame: WindowFrameStyle | undefined): DeviceBezelStyle | "minimal" {
+  switch (frame) {
+    case "macos":
+    case "macos-window":
+      return "macos-window";
+    case "browser":
+    case "browser-chrome":
+      return "browser-chrome";
+    case "phone":
+    case "phone-frame":
+      return "phone-frame";
+    case "minimal":
+      return "minimal";
+    case "none":
+    default:
+      return "none";
+  }
+}
 export type WebcamCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type WebcamShape = "circle" | "squircle" | "rounded";
 export type KeystrokePosition = "bottom-center" | "bottom-left" | "bottom-right" | "top-center";
@@ -145,6 +205,42 @@ export const WALLPAPER_PRESETS: Record<WallpaperPresetId, WallpaperPresetSpec> =
     angleDeg: 180,
     pattern: "none",
   },
+  "nordic-mist": {
+    id: "nordic-mist",
+    name: "Nordic Mist",
+    backgroundHex: "#D8E4F0",
+    secondaryHex: "#B7C9DF",
+    accentHex: "#8EA9C9",
+    angleDeg: 148,
+    pattern: "grain",
+  },
+  "emerald-dusk": {
+    id: "emerald-dusk",
+    name: "Emerald Dusk",
+    backgroundHex: "#132E2B",
+    secondaryHex: "#081414",
+    accentHex: "#225B53",
+    angleDeg: 138,
+    pattern: "mesh",
+  },
+  "sunset-clay": {
+    id: "sunset-clay",
+    name: "Sunset Clay",
+    backgroundHex: "#B85D3E",
+    secondaryHex: "#4D231B",
+    accentHex: "#E0956B",
+    angleDeg: 132,
+    pattern: "mesh",
+  },
+  "solid-graphite": {
+    id: "solid-graphite",
+    name: "Solid Graphite",
+    backgroundHex: "#181B22",
+    secondaryHex: "#181B22",
+    accentHex: "#181B22",
+    angleDeg: 180,
+    pattern: "none",
+  },
   custom: {
     id: "custom",
     name: "Custom Backdrop",
@@ -244,6 +340,15 @@ export interface AudioTrack {
   silenceCutSnapshot?: VideoSegment[];
 }
 
+export interface KeystrokeHudConfig {
+  enabled: boolean;
+  position: KeystrokePosition;
+  /** Default display duration for shortcut HUD capsules in milliseconds (450..4000) */
+  displayMs: number;
+  /** Smooth fade-in and fade-out envelope duration in milliseconds (60..400) */
+  fadeMs: number;
+}
+
 export interface StageStyle {
   aspectRatio: AspectRatio;
   paddingPct: number;
@@ -251,13 +356,38 @@ export interface StageStyle {
   shadowStrength: number;
   windowFrame: WindowFrameStyle;
   windowTitle?: string;
+  windowUrl?: string;
   wallpaperPreset: WallpaperPresetId;
   customWallpaperUrl?: string;
   backgroundHex?: string;
   motionBlurStrength: number;
+  /** Enable velocity-driven subtle 3D perspective tilt & specular edge highlight */
+  tilt3dEnabled?: boolean;
+  /** 3D perspective tilt intensity in [0, 1] */
+  tilt3dStrength?: number;
+  /** Keystroke HUD overlay visibility, placement & timing envelope */
+  keystrokeHud?: KeystrokeHudConfig;
   cursorScale: number;
   cursorVisible: boolean;
   clickRippleColor: string;
+}
+
+export interface StudioPresentationPatch {
+  bezel?: WindowFrameStyle;
+  windowFrame?: WindowFrameStyle;
+  windowTitle?: string;
+  windowUrl?: string;
+  wallpaperPreset?: WallpaperPresetId;
+  backgroundHex?: string;
+  paddingPct?: number;
+  cornerRadius?: number;
+  shadowStrength?: number;
+  tilt3dEnabled?: boolean;
+  tilt3dStrength?: number;
+  keystrokeEnabled?: boolean;
+  keystrokePosition?: KeystrokePosition;
+  keystrokeDisplayMs?: number;
+  keystrokeFadeMs?: number;
 }
 
 export interface CursorEvent {
@@ -430,17 +560,30 @@ export function resolveOutputDimensions(
   return dim;
 }
 
+export function defaultKeystrokeHudConfig(): KeystrokeHudConfig {
+  return {
+    enabled: true,
+    position: "bottom-center",
+    displayMs: 1250,
+    fadeMs: 180,
+  };
+}
+
 export function defaultStageStyle(): StageStyle {
   return {
     aspectRatio: "16:9",
     paddingPct: 8,
     cornerRadius: 16,
     shadowStrength: 0.55,
-    windowFrame: "macos",
+    windowFrame: "macos-window",
     windowTitle: "ScreenForge Studio — Product Walkthrough",
+    windowUrl: "https://app.screenforge.dev/walkthrough",
     wallpaperPreset: "alpine-slate",
     backgroundHex: WALLPAPER_PRESETS["alpine-slate"].backgroundHex,
     motionBlurStrength: 0.35,
+    tilt3dEnabled: true,
+    tilt3dStrength: 0.45,
+    keystrokeHud: defaultKeystrokeHudConfig(),
     cursorScale: 1.25,
     cursorVisible: true,
     clickRippleColor: "#FF4D2E",
@@ -540,13 +683,35 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
   const fps = input.source?.fps && input.source.fps > 0 ? input.source.fps : 60;
 
   const stageDefaults = defaultStageStyle();
+  const hudDefaults = defaultKeystrokeHudConfig();
+  const rawHud = input.stage?.keystrokeHud;
+  const validHudPos = (pos: unknown): KeystrokePosition =>
+    pos === "bottom-left" || pos === "bottom-center" || pos === "bottom-right" || pos === "top-center"
+      ? pos
+      : hudDefaults.position;
+  const wallpaperPreset: WallpaperPresetId =
+    input.stage?.wallpaperPreset && input.stage.wallpaperPreset in WALLPAPER_PRESETS
+      ? input.stage.wallpaperPreset
+      : stageDefaults.wallpaperPreset;
   const stage: StageStyle = {
     ...stageDefaults,
     ...input.stage,
+    windowFrame: input.stage?.windowFrame
+      ? normalizeWindowFrame(input.stage.windowFrame, stageDefaults.windowFrame)
+      : stageDefaults.windowFrame,
+    wallpaperPreset,
     paddingPct: clamp(input.stage?.paddingPct ?? stageDefaults.paddingPct, 0, 24),
     cornerRadius: clamp(input.stage?.cornerRadius ?? stageDefaults.cornerRadius, 0, 48),
     shadowStrength: clamp(input.stage?.shadowStrength ?? stageDefaults.shadowStrength, 0, 1),
     motionBlurStrength: clamp(input.stage?.motionBlurStrength ?? stageDefaults.motionBlurStrength, 0, 1),
+    tilt3dEnabled: input.stage?.tilt3dEnabled ?? stageDefaults.tilt3dEnabled,
+    tilt3dStrength: clamp(input.stage?.tilt3dStrength ?? stageDefaults.tilt3dStrength ?? 0.45, 0, 1),
+    keystrokeHud: {
+      enabled: rawHud?.enabled ?? hudDefaults.enabled,
+      position: validHudPos(rawHud?.position),
+      displayMs: Math.round(clamp(rawHud?.displayMs ?? hudDefaults.displayMs, 450, 4000)),
+      fadeMs: Math.round(clamp(rawHud?.fadeMs ?? hudDefaults.fadeMs, 60, 400)),
+    },
     cursorScale: clamp(input.stage?.cursorScale ?? stageDefaults.cursorScale, 0.5, 3.0),
   };
 
@@ -690,4 +855,109 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
     cursorTrack,
     ...(input.metadata ? { metadata: input.metadata } : {}),
   };
+}
+
+/**
+ * Applies validated Studio presentation settings (Device Bezels, wallpapers, velocity-driven
+ * 3D tilt, and Keystroke HUD placement/duration) consistently across Web Studio, CLI & MCP.
+ */
+export function applyStudioPresentation(
+  project: ScreenForgeProject,
+  patch: StudioPresentationPatch,
+): ScreenForgeProject {
+  const currentHud = project.stage.keystrokeHud ?? defaultKeystrokeHudConfig();
+  const requestedBezel = patch.bezel ?? patch.windowFrame;
+  const nextWindowFrame = requestedBezel !== undefined
+    ? normalizeWindowFrame(requestedBezel, project.stage.windowFrame)
+    : project.stage.windowFrame;
+
+  let nextWallpaper = project.stage.wallpaperPreset;
+  let nextBgHex = project.stage.backgroundHex;
+  if (patch.wallpaperPreset !== undefined) {
+    if (!(patch.wallpaperPreset in WALLPAPER_PRESETS)) {
+      throw new Error(`Unknown wallpaper preset '${patch.wallpaperPreset}'.`);
+    }
+    nextWallpaper = patch.wallpaperPreset;
+    nextBgHex = WALLPAPER_PRESETS[nextWallpaper].backgroundHex;
+  }
+  if (patch.backgroundHex !== undefined) {
+    if (typeof patch.backgroundHex !== "string" || !/^#[0-9a-fA-F]{6}$/.test(patch.backgroundHex.trim())) {
+      throw new Error("backgroundHex must be a six-digit hex color like #172030.");
+    }
+    nextBgHex = patch.backgroundHex.trim().toUpperCase();
+  }
+
+  let nextHudPosition = currentHud.position;
+  if (patch.keystrokePosition !== undefined) {
+    if (
+      patch.keystrokePosition !== "bottom-left" &&
+      patch.keystrokePosition !== "bottom-center" &&
+      patch.keystrokePosition !== "bottom-right" &&
+      patch.keystrokePosition !== "top-center"
+    ) {
+      throw new Error("Choose bottom-left, bottom-center, bottom-right, or top-center for keystrokePosition.");
+    }
+    nextHudPosition = patch.keystrokePosition;
+  }
+
+  const nextDisplayMs =
+    patch.keystrokeDisplayMs !== undefined
+      ? Math.round(clamp(patch.keystrokeDisplayMs, 450, 4000))
+      : currentHud.displayMs;
+  const nextFadeMs =
+    patch.keystrokeFadeMs !== undefined
+      ? Math.round(clamp(patch.keystrokeFadeMs, 60, 400))
+      : currentHud.fadeMs;
+
+  const nextStage: StageStyle = {
+    ...project.stage,
+    windowFrame: nextWindowFrame,
+    ...(patch.windowTitle !== undefined ? { windowTitle: patch.windowTitle } : {}),
+    ...(patch.windowUrl !== undefined ? { windowUrl: patch.windowUrl } : {}),
+    wallpaperPreset: nextWallpaper,
+    backgroundHex: nextBgHex,
+    ...(patch.paddingPct !== undefined ? { paddingPct: clamp(patch.paddingPct, 0, 24) } : {}),
+    ...(patch.cornerRadius !== undefined ? { cornerRadius: clamp(patch.cornerRadius, 0, 48) } : {}),
+    ...(patch.shadowStrength !== undefined ? { shadowStrength: clamp(patch.shadowStrength, 0, 1) } : {}),
+    ...(patch.tilt3dEnabled !== undefined ? { tilt3dEnabled: Boolean(patch.tilt3dEnabled) } : {}),
+    ...(patch.tilt3dStrength !== undefined ? { tilt3dStrength: clamp(patch.tilt3dStrength, 0, 1) } : {}),
+    keystrokeHud: {
+      enabled: patch.keystrokeEnabled ?? currentHud.enabled,
+      position: nextHudPosition,
+      displayMs: nextDisplayMs,
+      fadeMs: nextFadeMs,
+    },
+  };
+
+  let nextKeystrokes = project.keystrokes;
+  if (patch.keystrokePosition !== undefined || patch.keystrokeDisplayMs !== undefined) {
+    const maxMs = Math.max(500, project.source.durationMs);
+    const updated: KeystrokeClip[] = [];
+    const sorted = [...project.keystrokes].sort((a, b) => a.startMs - b.startMs);
+    for (const clip of sorted) {
+      const startMs = clamp(Math.round(clip.startMs), 0, Math.max(0, maxMs - 200));
+      const endMs =
+        patch.keystrokeDisplayMs !== undefined
+          ? clamp(startMs + nextDisplayMs, startMs + 200, maxMs)
+          : clip.endMs;
+      const prev = updated[updated.length - 1];
+      if (prev && startMs < prev.endMs) {
+        prev.endMs = Math.max(prev.startMs + 200, startMs - 40);
+      }
+      updated.push({
+        ...clip,
+        startMs,
+        endMs,
+        position: patch.keystrokePosition ?? clip.position,
+      });
+    }
+    nextKeystrokes = updated;
+  }
+
+  return normalizeProject({
+    ...project,
+    stage: nextStage,
+    keystrokes: nextKeystrokes,
+    updatedAt: new Date().toISOString(),
+  });
 }

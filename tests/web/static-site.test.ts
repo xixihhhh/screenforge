@@ -28,6 +28,21 @@ it("ships the bilingual overview and matching structured data without client ren
   }
 });
 
+it("enforces strict self-referential canonical URLs across all published docs HTML pages", () => {
+  const expectedCanonicals: Record<string, string> = {
+    "docs/index.html": homepage,
+    ["docs/" + demo]: homepage + demo,
+  };
+  for (const [file, expectedUrl] of Object.entries(expectedCanonicals)) {
+    const html = read(file);
+    const match = html.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i);
+    expect(match?.[1], file).toBe(expectedUrl);
+  }
+  const notFound = read("docs/404.html");
+  expect(notFound).toContain('name="robots" content="noindex"');
+  expect(notFound).not.toMatch(/rel=["']canonical["']/i);
+});
+
 it("links the standalone demo from both guides and precaches it separately", () => {
   for (const file of ["README.md", "README.zh-CN.md", "docs/sitemap.xml", "docs/llms.txt"]) {
     expect(read(file)).toContain(homepage + demo);

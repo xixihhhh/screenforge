@@ -9,6 +9,7 @@ import {
   type RedactionMask,
   mapTimelineToSourceMs,
   type ProjectSummary,
+  SCREENFORGE_VERSION,
   type ScreenForgeProject,
   createCameraEvaluator,
   createDemoProject,
@@ -19,6 +20,7 @@ import { type Locale, MESSAGES, detectInitialLocale } from "./i18n.js";
 import {
   addCalloutAtPlayhead,
   addZoomClipAtPlayhead,
+  applyStudioPresentationEdit,
   clampPlayhead,
   commitProjectEdit,
   createHistoryState,
@@ -85,7 +87,7 @@ export function App() {
   const [health, setHealth] = useState<StudioHealth>({
     ok: true,
     name: "screenforge",
-    version: "0.4.0",
+    version: SCREENFORGE_VERSION,
     mode: "browser-offline",
     ffmpegAvailable: false,
   });
@@ -569,6 +571,9 @@ export function App() {
           onUpdateStage={(patch) =>
             setHistory((h) => commitProjectEdit(h, (p) => updateStageStyle(p, patch)))
           }
+          onApplyPresentation={(patch) =>
+            setHistory((h) => commitProjectEdit(h, (p) => applyStudioPresentationEdit(p, patch)))
+          }
           onUploadWallpaper={handleUploadWallpaper}
           onSelectZoom={(id) => {
             setSelectedZoomId(id);
@@ -586,11 +591,18 @@ export function App() {
           onUpdateWebcam={(patch) =>
             setHistory((h) => commitProjectEdit(h, (p) => updateWebcamTrack(p, patch)))
           }
-          onAddCallout={() =>
+          onAddCallout={(keys = ["⌘", "K"], label = "Shortcut") => {
+            setIsPlaying(false);
             setHistory((h) =>
-              commitProjectEdit(h, (p) => addCalloutAtPlayhead(p, playheadRef.current, ["⌘", "K"], "Shortcut")),
-            )
-          }
+              commitProjectEdit(h, (p) => addCalloutAtPlayhead(p, playheadRef.current, keys, label)),
+            );
+            setPlayheadMs((ms) => clampPlayhead(project, ms + 220));
+          }}
+          onPreviewKeystroke={(sourceMs) => {
+            setIsPlaying(false);
+            const tl = mapSourceToTimelineMs(project.videoSegments, sourceMs);
+            setPlayheadMs(clampPlayhead(project, tl ?? sourceMs));
+          }}
           onDeleteKeystroke={(id) =>
             setHistory((h) => commitProjectEdit(h, (p) => deleteKeystrokeClip(p, id)))
           }

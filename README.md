@@ -9,7 +9,7 @@ Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions
 **[Try it in 15 seconds — compare redaction frames and inspect zero-text telemetry](https://xixihhhh.github.io/screenforge/redaction-playground.html)** · No install
 
 [![Live Studio](https://img.shields.io/badge/Live%20Offline%20Studio-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/)
-[![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.4.0)
+[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.5.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 
 [Launch Offline Studio](https://xixihhhh.github.io/screenforge/) · [简体中文](README.zh-CN.md) · [Agent Skill](skills/screenforge/SKILL.md) · [Changelog](CHANGELOG.md)
@@ -22,7 +22,7 @@ Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions
 
 ---
 
-## ScreenForge v0.4.0
+## ScreenForge v0.5.0
 
 Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **Space** to try the 16-second synthetic walkthrough. To edit your own recording, choose **Record / Import**, add optional cursor telemetry, webcam video or replacement audio, then select an MP4 or WebM.
 
@@ -32,13 +32,22 @@ Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **S
 | Local Studio or CLI | H.264/AAC MP4 up to 4K 60 fps, VP9/Opus WebM, or silent two-pass palette GIF | Local Studio saves SQLite state and original media in the workspace. The CLI also accepts an explicit input file. |
 | Interchange | FCPXML 1.10, `shot-manifest.json` 1.0, SRT and WebVTT | References and edit metadata. Deliver media separately and check the receiving editor's supported effects. |
 
-The stage samples a 120 Hz spring simulation at each output frame. Preview and local export share the window frame, rounded corners, shadows, velocity-based blur, cursor, click ripples, webcam PiP, keystrokes and captions. Fonts and antialiasing can vary by host. Browser export needs WebCodecs and a browser that decodes the chosen media. Browser rate changes can shift pitch. Use local FFmpeg for pitch-preserving speed changes and larger files.
+The stage samples a 120 Hz spring simulation at each output frame. Preview and local export share Device Bezels (`none`, `macos-window`, `browser-chrome` with HTTPS lock icon, `phone-frame` with top earpiece island), 12 studio wallpapers, rounded corners, drop shadows, velocity-driven 3D perspective tilt with specular edge highlight, velocity-based blur, cursor, click ripples, webcam PiP, smooth fade-in/out keystroke HUD capsules, and captions. Fonts and antialiasing can vary by host. Browser export needs WebCodecs and a browser that decodes the chosen media. Browser rate changes can shift pitch. Use local FFmpeg for pitch-preserving speed changes and larger files.
 
 Capture uses browser permission prompts. System audio depends on the capture surface and browser. Studio records pointer and keyboard events within its own page. For your own site you can opt into the recorder below. Import a `.cursor-track.json` file for other applications. This release has no native desktop companion or OS-wide input hooks.
 
-### Frame and master a walkthrough
+### Studio presentation: Device Bezels, velocity 3D tilt & keystroke HUD
 
-Choose **Browser**, **macOS** or **Phone 9:16** under Stage. The outer canvas uses the aspect ratio in the top bar. Phone preserves the entire source between the camera and home bar. Use a portrait source to fill its screen.
+Choose **`macos-window`** (traffic-light window controls & titlebar), **`browser-chrome`** (navigation controls, address bar & HTTPS security lock icon), **`phone-frame`** (metallic rounded chassis, top earpiece island & home indicator), or **`none`** under **Stage → Device Bezel**, paired with 12 gradient/mesh/solid wallpapers or a custom image. The outer canvas uses the aspect ratio in the top bar. Phone preserves the entire source between the top island and home bar.
+
+Enable **Velocity 3D Tilt** (`0–100%` strength) to drive subtle, critically damped pitch/yaw perspective tilt and directional specular edge highlights directly from the 120 Hz spring camera velocity — strictly deterministic with zero jitter in both browser preview and FFmpeg renders. Under **Keys & Text**, toggle the **Keystroke HUD**, place capsules at `bottom-left`, `bottom-center`, or `bottom-right`, tune display duration (`450–4000 ms`), and insert or import timestamped shortcut badges (`⌘K`, `⇧⌘P`, `Enter`) with smooth fade-in/fade-out animation.
+
+```bash
+screenforge present demo.sforge.json -o styled.sforge.json \
+  --bezel macos-window --wallpaper alpine-slate \
+  --tilt-3d on --tilt-strength 0.6 \
+  --keystroke-position bottom-right --keystroke-duration 1500
+```
 
 For MP4, `--encoder auto` (default) and `hardware` test real H.264 packets at the requested size and frame rate with VideoToolbox, NVENC or VAAPI. VAAPI uses `/dev/dri/renderD128`. Both modes fall back to libx264 if the probe or encode fails. Choose `software` to skip probing. Check `encoder` and `encoderFallback` in the CLI JSON receipt, MCP result or local render job. A dry run plans software settings and makes no hardware claim.
 
@@ -123,8 +132,8 @@ screenforge studio --port 4190
 ### Direct Pinned Release Tarball (Node.js >= 20, Zero Global Install)
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -136,7 +145,10 @@ npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.4.
 screenforge studio --port 4190
 
 # Create a ready-to-edit 16s demo .sforge.json project
-screenforge init-demo launch.sforge.json --silence-cut
+screenforge init-demo launch.sforge.json --silence-cut --bezel macos-window --tilt-3d on --tilt-strength 0.6
+
+# Apply Device Bezel, wallpaper, velocity 3D tilt, and keystroke HUD presentation settings
+screenforge present launch.sforge.json -o styled.sforge.json --bezel browser-chrome --window-url https://app.example.dev --keystroke-position bottom-right --keystroke-duration 1500
 
 # Use an existing edit with its real recording
 screenforge render edit.sforge.json --input capture.mp4 -o walkthrough.mp4 --res 1080p --fps 30
@@ -158,11 +170,11 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
 
 ---
 
-## 8-Tool Stdio MCP Server (Claude / Cursor / Codex)
+## 9-Tool Stdio MCP Server (Claude / Cursor / Codex)
 
-Verify the [v0.4.0 tarball](https://github.com/xixihhhh/screenforge/releases/tag/v0.4.0) against SHA256SUMS.txt before installation. With the CLI on PATH, Claude Code can install the companion plugin using `/plugin install screenforge --marketplace xixihhhh/screenforge`.
+Verify the [v0.5.0 tarball](https://github.com/xixihhhh/screenforge/releases/tag/v0.5.0) against SHA256SUMS.txt before installation. With the CLI on PATH, Claude Code can install the companion plugin using `/plugin install screenforge --marketplace xixihhhh/screenforge`.
 
-Run `screenforge mcp` to let coding and creative agents generate demo timelines, tune spring physics, cut silence, export FCPXML, and trigger local 4K FFmpeg renders.
+Run `screenforge mcp` to let coding and creative agents generate demo timelines, configure studio bezels / 3D tilt / keystroke HUD, tune spring physics, cut silence, export FCPXML, and trigger local 4K FFmpeg renders.
 
 ```json
 {
@@ -172,7 +184,7 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.4.0/screenforge-0.4.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz",
         "screenforge",
         "mcp"
       ]
@@ -184,8 +196,9 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
 | MCP Tool | Purpose |
 | --- | --- |
 | `create_demo_project` | Generates the 16s interactive SaaS `.sforge.json` project |
+| `set_studio_presentation` | Configures Device Bezel (`none`/`macos-window`/`browser-chrome`/`phone-frame`), wallpaper, velocity 3D tilt, and Keystroke HUD placement/duration |
 | `generate_auto_zoom` | Clusters `.cursor-track.json` hotspots into editable Zoom & Keystroke tracks |
-| `evaluate_camera_path` | Integrates the 120Hz 2nd-order spring ODE camera & motion blur vectors |
+| `evaluate_camera_path` | Integrates the 120Hz 2nd-order spring ODE camera, 3D tilt matrix & motion blur vectors |
 | `detect_silence_cuts` | Runs PCM RMS envelope dead-air detection and returns non-destructive cuts |
 | `compile_ffmpeg_plan` | Describes the frame compositor and encoder passes (`1080p`, `4k`, `webm`, `gif`) |
 | `render_project` | Executes local FFmpeg encoding to MP4, WebM, or 2-pass palette GIF |
@@ -211,7 +224,7 @@ screenforge/
 │   ├── storage/project-store.ts  # WASM SQLite (sql.js) persistent multi-project & render store
 │   ├── server/index.ts           # Node HTTP, streamed media registration and SSE
 │   ├── cli/index.ts              # Symlink-safe CLI binary (`screenforge`)
-│   ├── mcp/server.ts             # Zero-dependency 8-tool JSON-RPC 2.0 stdio MCP server
+│   ├── mcp/server.ts             # Zero-dependency 9-tool JSON-RPC 2.0 stdio MCP server
 │   └── browser-engine.ts         # 100% browser-safe entry (zero Node imports)
 ├── web/                          # React 18 + Vite 60fps Cinema Stage & 5-Track NLE Studio
 ├── docs/                         # Built Offline-First PWA (GitHub Pages + SW precache)

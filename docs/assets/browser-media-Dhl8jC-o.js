@@ -1,4 +1,4 @@
-import{r as yo,g as bo,a as ko}from"./index-BIjsj7ed.js";/*!
+import{r as yo,g as bo,a as ko}from"./index-DuwclM1T.js";/*!
  * Copyright (c) 2026-present, Vanilagy and contributors
  *
  * This Source Code Form is subject to the terms of the Mozilla Public

@@ -2,18 +2,22 @@ import { SourceMasks, type MaskPreviewProps } from "./SourceMasks.js";
 import { useMemo, useRef } from "react";
 import {
   SPRING_PRESETS,
+  type DeviceBezelStyle,
+  type KeystrokePosition,
   type ScreenForgeProject,
   type RedactionMask,
   type SpringPreset,
   type StageStyle,
+  type StudioPresentationPatch,
   WALLPAPER_PRESETS,
   type WallpaperPresetId,
   type WebcamCorner,
   type WebcamPipTrack,
   type WebcamShape,
-  type WindowFrameStyle,
   type ZoomClip,
   clamp,
+  defaultKeystrokeHudConfig,
+  resolveDeviceBezel,
   stepSpring1D,
 } from "../../../src/browser-engine.js";
 import { type Locale, MESSAGES } from "../i18n.js";
@@ -32,13 +36,15 @@ interface InspectorProps extends MaskPreviewProps {
   onToggleMask: () => void;
   onMasksChange: (masks: RedactionMask[]) => void;
   onUpdateStage: (patch: Partial<StageStyle>) => void;
+  onApplyPresentation: (patch: StudioPresentationPatch) => void;
   onUploadWallpaper: (file: File) => void;
   onSelectZoom: (id: string) => void;
   onUpdateZoom: (id: string, patch: Partial<ZoomClip>) => void;
   onDeleteZoom: (id: string) => void;
   onAddZoom: () => void;
   onUpdateWebcam: (patch: Partial<WebcamPipTrack>) => void;
-  onAddCallout: () => void;
+  onAddCallout: (keys?: string[], label?: string) => void;
+  onPreviewKeystroke: (sourceMs: number) => void;
   onDeleteKeystroke: (id: string) => void;
   onUpdateCaptionText: (id: string, text: string) => void;
   onDeleteSegment: (id: string) => void;
@@ -52,6 +58,10 @@ const WALLPAPER_ORDER: WallpaperPresetId[] = [
   "matte-obsidian",
   "bauhaus-grid",
   "mesh-sand",
+  "nordic-mist",
+  "emerald-dusk",
+  "sunset-clay",
+  "solid-graphite",
   "pure-white",
   "custom",
 ];
@@ -103,6 +113,7 @@ export function Inspector({
   onMasksChange,
   playheadMs, movingMaskId, onMaskPreview,
   onUpdateStage,
+  onApplyPresentation,
   onUploadWallpaper,
   onSelectZoom,
   onUpdateZoom,
@@ -110,6 +121,7 @@ export function Inspector({
   onAddZoom,
   onUpdateWebcam,
   onAddCallout,
+  onPreviewKeystroke,
   onDeleteKeystroke,
   onUpdateCaptionText,
   onDeleteSegment,
@@ -120,6 +132,10 @@ export function Inspector({
 
   const selectedZoom = project.zoomClips.find((z) => z.id === selectedZoomId) ?? null;
   const selectedSegment = project.videoSegments.find((s) => s.id === selectedSegmentId) ?? null;
+  const activeBezel = resolveDeviceBezel(project.stage.windowFrame);
+  const tiltEnabled = project.stage.tilt3dEnabled !== false;
+  const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
+  const keystrokeHud = project.stage.keystrokeHud ?? defaultKeystrokeHudConfig();
 
   const handleXYPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!selectedZoom) return;
@@ -216,26 +232,87 @@ export function Inspector({
               <div className="seg-group device-frames">
                 {(
                   [
-                    ["macos", t.bezelMacos],
-                    ["browser", locale === "zh" ? "浏览器" : "Browser"],
-                    ["phone", locale === "zh" ? "手机 9:16" : "Phone 9:16"],
-                    ["minimal", t.bezelMinimal],
-                    ["none", t.bezelNone],
-                  ] as Array<[WindowFrameStyle, string]>
-                ).map(([frame, label]) => (
+                    ["macos-window", "macos", t.bezelMacos],
+                    ["browser-chrome", "browser", t.bezelBrowser],
+                    ["phone-frame", "phone", t.bezelPhone],
+                    ["none", "none", t.bezelNone],
+                  ] as Array<[DeviceBezelStyle, string, string]>
+                ).map(([frame, testSuffix, label]) => (
                   <button
                     key={frame}
                     type="button"
                     style={{ flex: 1 }}
-                    className={`seg-btn${project.stage.windowFrame === frame ? " active" : ""}`}
-                    data-testid={`frame-${frame}`}
-                    aria-pressed={project.stage.windowFrame === frame}
-                    onClick={() => onUpdateStage({ windowFrame: frame })}
+                    className={`seg-btn${activeBezel === frame ? " active" : ""}`}
+                    data-testid={`frame-${testSuffix}`}
+                    data-bezel={frame}
+                    aria-pressed={activeBezel === frame}
+                    onClick={() => onApplyPresentation({ bezel: frame })}
                   >
                     {label}
                   </button>
                 ))}
               </div>
+              {activeBezel === "browser-chrome" && (
+                <label className="slider-row">
+                  <div className="slider-header">
+                    <span>{t.browserUrlLabel}</span>
+                  </div>
+                  <input
+                    type="text"
+                    className="input-text"
+                    data-testid="browser-url-input"
+                    value={project.stage.windowUrl ?? ""}
+                    placeholder="https://app.screenforge.dev"
+                    onChange={(e) => onUpdateStage({ windowUrl: e.target.value })}
+                  />
+                </label>
+              )}
+              {activeBezel === "macos-window" && (
+                <label className="slider-row">
+                  <div className="slider-header">
+                    <span>{t.windowTitleLabel}</span>
+                  </div>
+                  <input
+                    type="text"
+                    className="input-text"
+                    data-testid="window-title-input"
+                    value={project.stage.windowTitle ?? ""}
+                    placeholder={project.name}
+                    onChange={(e) => onUpdateStage({ windowTitle: e.target.value })}
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="field-section">
+              <div className="toggle-row">
+                <span>{t.tilt3dHeading}</span>
+                <button
+                  type="button"
+                  className={`switch-btn${tiltEnabled ? " on" : ""}`}
+                  data-testid="tilt-3d-toggle"
+                  onClick={() => onApplyPresentation({ tilt3dEnabled: !tiltEnabled })}
+                  aria-pressed={tiltEnabled}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+              <label className="slider-row">
+                <div className="slider-header">
+                  <span>{t.tilt3dStrength}</span>
+                  <span className="slider-val">{Math.round(tiltStrength * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="tilt-3d-strength"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  disabled={!tiltEnabled}
+                  value={tiltStrength}
+                  onChange={(e) => onApplyPresentation({ tilt3dStrength: Number(e.target.value) })}
+                />
+              </label>
             </div>
 
             <div className="field-section">
@@ -575,9 +652,91 @@ export function Inspector({
         {activeTab === "keys" && (
           <>
             <div className="field-section">
+              <div className="toggle-row">
+                <span>{t.keystrokeHudToggle}</span>
+                <button
+                  type="button"
+                  className={`switch-btn${keystrokeHud.enabled ? " on" : ""}`}
+                  data-testid="keystroke-hud-toggle"
+                  onClick={() => onApplyPresentation({ keystrokeEnabled: !keystrokeHud.enabled })}
+                  aria-pressed={keystrokeHud.enabled}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+
+              <div className="section-label">{t.keystrokePosition}</div>
+              <div className="seg-group" style={{ width: "100%" }}>
+                {(
+                  [
+                    ["bottom-left", t.posBottomLeft],
+                    ["bottom-center", t.posBottomCenter],
+                    ["bottom-right", t.posBottomRight],
+                  ] as Array<[KeystrokePosition, string]>
+                ).map(([pos, label]) => (
+                  <button
+                    key={pos}
+                    type="button"
+                    style={{ flex: 1 }}
+                    className={`seg-btn${keystrokeHud.position === pos ? " active" : ""}`}
+                    data-testid={`keystroke-pos-${pos}`}
+                    aria-pressed={keystrokeHud.position === pos}
+                    onClick={() => onApplyPresentation({ keystrokePosition: pos })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="slider-row">
+                <div className="slider-header">
+                  <span>{t.keystrokeDuration}</span>
+                  <span className="slider-val">{(keystrokeHud.displayMs / 1000).toFixed(2)}s</span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="keystroke-duration-slider"
+                  min={500}
+                  max={3500}
+                  step={50}
+                  value={keystrokeHud.displayMs}
+                  onChange={(e) => onApplyPresentation({ keystrokeDisplayMs: Number(e.target.value) })}
+                />
+              </label>
+
+              <div className="section-label">{t.quickShortcuts}</div>
+              <div className="quick-keys-row">
+                <button
+                  type="button"
+                  className="btn btn-sm tabular"
+                  data-testid="insert-key-cmdk"
+                  onClick={() => onAddCallout(["⌘", "K"], "⌘ K")}
+                >
+                  + ⌘ K
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm tabular"
+                  data-testid="insert-key-shiftcmdp"
+                  onClick={() => onAddCallout(["⇧", "⌘", "P"], "⇧ ⌘ P")}
+                >
+                  + ⇧⌘P
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm tabular"
+                  data-testid="insert-key-enter"
+                  onClick={() => onAddCallout(["↵"], "Enter")}
+                >
+                  + Enter
+                </button>
+              </div>
+            </div>
+
+            <div className="field-section">
               <div className="section-label">
                 <span>{t.keystrokeTrack} ({project.keystrokes.length})</span>
-                <button type="button" className="btn btn-sm" onClick={onAddCallout}>
+                <button type="button" className="btn btn-sm" onClick={() => onAddCallout()}>
                   {t.addCallout}
                 </button>
               </div>
@@ -587,7 +746,12 @@ export function Inspector({
                   className="toggle-row"
                   style={{ padding: "7px 9px" }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                  <button
+                    type="button"
+                    className="keystroke-item-btn"
+                    data-testid={`preview-keystroke-${k.id}`}
+                    onClick={() => onPreviewKeystroke(Math.round((k.startMs + k.endMs) / 2))}
+                  >
                     <span
                       className="tabular"
                       style={{
@@ -605,7 +769,7 @@ export function Inspector({
                     <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12 }}>
                       {k.label}
                     </span>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"

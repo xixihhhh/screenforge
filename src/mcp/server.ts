@@ -1,25 +1,32 @@
 /**
- * ScreenForge Zero-Dependency 8-Tool Stdio MCP Server (`screenforge mcp`).
+ * ScreenForge Zero-Dependency 9-Tool Stdio MCP Server (`screenforge mcp`).
  *
  * Implements JSON-RPC 2.0 over stdio supporting BOTH LSP `Content-Length` framing
  * and newline-delimited JSON-RPC frames.
  *
- * Exposes 8 composable product-demo mastering tools:
+ * Exposes 9 composable product-demo mastering tools:
  * 1. `create_demo_project`
- * 2. `generate_auto_zoom`
- * 3. `evaluate_camera_path`
- * 4. `detect_silence_cuts`
- * 5. `compile_ffmpeg_plan`
- * 6. `render_project`
- * 7. `export_fcpxml`
- * 8. `export_shot_manifest`
+ * 2. `set_studio_presentation`
+ * 3. `generate_auto_zoom`
+ * 4. `evaluate_camera_path`
+ * 5. `detect_silence_cuts`
+ * 6. `compile_ffmpeg_plan`
+ * 7. `render_project`
+ * 8. `export_fcpxml`
+ * 9. `export_shot_manifest`
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
+  type KeystrokePosition,
   type RenderPreset,
   SCREENFORGE_VERSION,
   type ScreenForgeProject,
+  type StudioPresentationPatch,
+  WALLPAPER_PRESETS,
+  type WallpaperPresetId,
+  type WindowFrameStyle,
+  applyStudioPresentation,
   normalizeProject,
 } from "../types/project.js";
 import { type AutoZoomOptions, generateAutoZoom, parseCursorTrack } from "../engine/auto-zoom.js";
@@ -76,6 +83,50 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
           type: "string",
           description: "Optional path to write the generated `.sforge.json` file on disk.",
         },
+      },
+    },
+  },
+  {
+    name: "set_studio_presentation",
+    description:
+      "Configure ScreenForge studio presentation on a `.sforge.json` project: Device Bezel (`none`, `macos-window`, `browser-chrome`, `phone-frame`), wallpaper preset, corner radius & shadow, velocity-driven 3D perspective tilt (`tilt3dEnabled`, `tilt3dStrength`), and Keystroke HUD overlay (`keystrokeEnabled`, `keystrokePosition`, `keystrokeDisplayMs`, `keystrokeFadeMs`).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectPath: { type: "string", description: "Path to `.sforge.json` file." },
+        project: { type: "object", description: "Inline ScreenForge project JSON." },
+        outputPath: { type: "string", description: "Optional path to write updated `.sforge.json` on disk." },
+        bezel: {
+          type: "string",
+          enum: ["none", "macos-window", "browser-chrome", "phone-frame", "macos", "browser", "phone", "minimal"],
+          description: "Device bezel frame style.",
+        },
+        windowFrame: {
+          type: "string",
+          enum: ["none", "macos-window", "browser-chrome", "phone-frame", "macos", "browser", "phone", "minimal"],
+          description: "Alias for bezel.",
+        },
+        windowTitle: { type: "string", description: "Window title displayed in macOS bezel." },
+        windowUrl: { type: "string", description: "Address bar URL displayed in browser-chrome bezel." },
+        wallpaperPreset: {
+          type: "string",
+          enum: Object.keys(WALLPAPER_PRESETS),
+          description: "Studio wallpaper preset ID.",
+        },
+        backgroundHex: { type: "string", description: "Six-digit custom hex backdrop color (e.g. #172030)." },
+        paddingPct: { type: "number", description: "Stage outer padding percentage (0..24)." },
+        cornerRadius: { type: "number", description: "Window corner radius in px (0..48)." },
+        shadowStrength: { type: "number", description: "Drop shadow strength (0..1)." },
+        tilt3dEnabled: { type: "boolean", description: "Enable velocity-driven 3D perspective tilt." },
+        tilt3dStrength: { type: "number", description: "Velocity-driven 3D tilt intensity (0..1)." },
+        keystrokeEnabled: { type: "boolean", description: "Enable Keystroke HUD overlay." },
+        keystrokePosition: {
+          type: "string",
+          enum: ["bottom-left", "bottom-center", "bottom-right", "top-center"],
+          description: "Keystroke HUD overlay placement.",
+        },
+        keystrokeDisplayMs: { type: "number", description: "Keystroke HUD display duration in ms (450..4000)." },
+        keystrokeFadeMs: { type: "number", description: "Keystroke HUD fade-in/out duration in ms (60..400)." },
       },
     },
   },
@@ -211,6 +262,30 @@ function loadProjectFromArgs(args: Record<string, unknown>): ScreenForgeProject 
   return createDemoProject();
 }
 
+function extractPresentationFromArgs(args: Record<string, unknown>): StudioPresentationPatch | null {
+  const src =
+    args.presentation && typeof args.presentation === "object" && !Array.isArray(args.presentation)
+      ? (args.presentation as Record<string, unknown>)
+      : args;
+  const patch: StudioPresentationPatch = {};
+  if (typeof src.bezel === "string") patch.bezel = src.bezel as WindowFrameStyle;
+  if (typeof src.windowFrame === "string") patch.windowFrame = src.windowFrame as WindowFrameStyle;
+  if (typeof src.windowTitle === "string") patch.windowTitle = src.windowTitle;
+  if (typeof src.windowUrl === "string") patch.windowUrl = src.windowUrl;
+  if (typeof src.wallpaperPreset === "string") patch.wallpaperPreset = src.wallpaperPreset as WallpaperPresetId;
+  if (typeof src.backgroundHex === "string") patch.backgroundHex = src.backgroundHex;
+  if (typeof src.paddingPct === "number") patch.paddingPct = src.paddingPct;
+  if (typeof src.cornerRadius === "number") patch.cornerRadius = src.cornerRadius;
+  if (typeof src.shadowStrength === "number") patch.shadowStrength = src.shadowStrength;
+  if (typeof src.tilt3dEnabled === "boolean") patch.tilt3dEnabled = src.tilt3dEnabled;
+  if (typeof src.tilt3dStrength === "number") patch.tilt3dStrength = src.tilt3dStrength;
+  if (typeof src.keystrokeEnabled === "boolean") patch.keystrokeEnabled = src.keystrokeEnabled;
+  if (typeof src.keystrokePosition === "string") patch.keystrokePosition = src.keystrokePosition as KeystrokePosition;
+  if (typeof src.keystrokeDisplayMs === "number") patch.keystrokeDisplayMs = src.keystrokeDisplayMs;
+  if (typeof src.keystrokeFadeMs === "number") patch.keystrokeFadeMs = src.keystrokeFadeMs;
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
 function writeIfRequested(outputPath: unknown, content: string): string | undefined {
   if (typeof outputPath !== "string" || !outputPath.trim()) return undefined;
   const abs = resolve(outputPath);
@@ -233,6 +308,19 @@ export async function executeMcpTool(
       const writtenPath = writeIfRequested(args.outputPath, `${JSON.stringify(project, null, 2)}\n`);
       return {
         project,
+        ...(writtenPath ? { outputPath: writtenPath } : {}),
+      };
+    }
+
+    case "set_studio_presentation": {
+      const base = loadProjectFromArgs(args);
+      const patch = extractPresentationFromArgs(args);
+      const project = patch ? applyStudioPresentation(base, patch) : base;
+      const writtenPath = writeIfRequested(args.outputPath, `${JSON.stringify(project, null, 2)}\n`);
+      return {
+        project,
+        stage: project.stage,
+        keystrokeCount: project.keystrokes.length,
         ...(writtenPath ? { outputPath: writtenPath } : {}),
       };
     }
@@ -266,12 +354,16 @@ export async function executeMcpTool(
       const sampled = frames.filter((_, idx) => idx % step === 0 || idx === frames.length - 1);
       const maxScaleObserved = frames.reduce((acc, f) => Math.max(acc, f.scale), 1);
       const maxSpeedObserved = frames.reduce((acc, f) => Math.max(acc, f.speed), 0);
+      const maxTiltPitchDeg = frames.reduce((acc, f) => Math.max(acc, Math.abs(f.tilt3d.pitchDeg)), 0);
+      const maxTiltYawDeg = frames.reduce((acc, f) => Math.max(acc, Math.abs(f.tilt3d.yawDeg)), 0);
       return {
         projectId: project.id,
         fps,
         totalFrames: frames.length,
         maxScaleObserved: Math.round(maxScaleObserved * 1000) / 1000,
         maxSpeedObserved: Math.round(maxSpeedObserved * 1000) / 1000,
+        maxTiltPitchDeg: Math.round(maxTiltPitchDeg * 1000) / 1000,
+        maxTiltYawDeg: Math.round(maxTiltYawDeg * 1000) / 1000,
         samples: sampled,
       };
     }
@@ -296,7 +388,8 @@ export async function executeMcpTool(
     }
 
     case "compile_ffmpeg_plan": {
-      const project = loadProjectFromArgs(args);
+      const pres = extractPresentationFromArgs(args);
+      const project = pres ? applyStudioPresentation(loadProjectFromArgs(args), pres) : loadProjectFromArgs(args);
       const preset = (
         args.preset === "4k" || args.preset === "webm" || args.preset === "gif"
           ? args.preset
@@ -314,7 +407,8 @@ export async function executeMcpTool(
     }
 
     case "render_project": {
-      const project = loadProjectFromArgs(args);
+      const pres = extractPresentationFromArgs(args);
+      const project = pres ? applyStudioPresentation(loadProjectFromArgs(args), pres) : loadProjectFromArgs(args);
       if (typeof args.outputPath !== "string" || !args.outputPath.trim()) {
         throw new Error("render_project requires 'outputPath'.");
       }
