@@ -1,11 +1,11 @@
-# ScreenForge (v0.5.0)
+# ScreenForge (v0.5.1)
 
 > Local screen recording, timeline editing and frame-by-frame export for product walkthroughs.
 
 - Browser studio https://xixihhhh.github.io/screenforge/
 - Interactive source-mask comparison and zero-text event inspector https://xixihhhh.github.io/screenforge/redaction-playground.html
 - Source https://github.com/xixihhhh/screenforge
-- Release https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz
+- Release https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz
 - MIT license
 
 ## Capture and media
@@ -26,8 +26,8 @@ Local Studio stores projects in .screenforge/projects.sqlite and original media 
 
 ## Commands
 
-    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge --version
-    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge studio --port 4190
+    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz screenforge --version
+    npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz screenforge studio --port 4190
     screenforge present edit.sforge.json -o styled.sforge.json --bezel macos-window --tilt-3d on --tilt-strength 0.6 --keystroke-position bottom-right --keystroke-duration 1500
     screenforge render styled.sforge.json --input capture.mp4 -o result.mp4 --res 1080p --fps 30
     screenforge mcp

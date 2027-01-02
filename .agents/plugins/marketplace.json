@@ -20,7 +20,7 @@
       },
       "category": "Media",
       "description": "Plan and render screen demos with spring zoom, device bezels, velocity 3D tilt, keystroke HUD, source masks and offline media tools.",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "skills": [
         "./skills/screenforge"
       ],

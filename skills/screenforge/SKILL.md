@@ -3,7 +3,7 @@ name: screenforge
 description: Open-source cross-platform Screen Studio CLI & 9-tool MCP server for spring-physics auto-zoom product demos, device bezels, velocity 3D tilt, keystroke HUD, silence cutting, FCPXML v1.10 / shot-manifest export, and 4K 60fps FFmpeg mastering.
 ---
 
-# ScreenForge Agent Skill v0.5.0
+# ScreenForge Agent Skill v0.5.1
 
 Use top-level `redactionMasks` for fixed source-layer regions. Each item has a unique id, normalized x, y, width and height, and optional startMs and endMs on the source clock. Confirm coverage on the rendered file, including compressed edges. Keep raw captures and source-linked projects private. Independently review audio, webcam, title, key labels and captions. Recorder controls and ordinary typing are excluded from page-local telemetry.
 
@@ -27,7 +27,7 @@ For consented recordings of an owned page, self-host `page-recorder.js` and impo
 brew install xixihhhh/tap/screenforge
 
 # Or run directly via pinned GitHub Release tarball (cross-platform Node >= 20)
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz screenforge --help
 ```
 
 ## CLI Quick Reference
@@ -84,7 +84,7 @@ Or without global installation:
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz",
         "screenforge",
         "mcp"
       ]

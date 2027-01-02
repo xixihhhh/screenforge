@@ -59,9 +59,18 @@ export interface JsonRpcResponse {
   error?: { code: number; message: string };
 }
 
+export interface McpToolAnnotations {
+  title: string;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+}
+
 export interface McpToolDefinition {
   name: string;
   description: string;
+  annotations: McpToolAnnotations;
   inputSchema: Record<string, unknown>;
 }
 
@@ -70,6 +79,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "create_demo_project",
     description:
       "Generate ScreenForge's 16-second interactive SaaS/IDE demo `.sforge.json` project with realistic cursor trajectory, ⌘K/⇧⌘P keystroke HUD, spring auto-zoom clips, and 2 deliberate dead-air silence pauses.",
+    annotations: {
+      title: "Create Demo Project",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -90,6 +106,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "set_studio_presentation",
     description:
       "Configure ScreenForge studio presentation on a `.sforge.json` project: Device Bezel (`none`, `macos-window`, `browser-chrome`, `phone-frame`), wallpaper preset, corner radius & shadow, velocity-driven 3D perspective tilt (`tilt3dEnabled`, `tilt3dStrength`), and Keystroke HUD overlay (`keystrokeEnabled`, `keystrokePosition`, `keystrokeDisplayMs`, `keystrokeFadeMs`).",
+    annotations: {
+      title: "Set Studio Presentation",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -134,6 +157,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "generate_auto_zoom",
     description:
       "Cluster raw `.cursor-track.json` move/click/scroll/keydown telemetry into non-overlapping editable Zoom Clips and grouped Keystroke HUD Badges (⌘K, ⇧⌘P, ⌘↵).",
+    annotations: {
+      title: "Generate Auto-Zoom Clips",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -152,6 +182,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "evaluate_camera_path",
     description:
       "Run the deterministic 2nd-order spring-damper ODE camera physics engine (fixed 1/120s sub-stepping) over a `.sforge.json` project, returning clamped viewport coordinates, velocity vectors, motion blur magnitude, and active click ripples.",
+    annotations: {
+      title: "Evaluate Spring Camera Path",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -166,6 +203,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "detect_silence_cuts",
     description:
       "Analyze a PCM WAV file (or waveform peaks / synthetic demo audio) with RMS envelope detection to locate dead-air pauses, compute non-destructive videoSegments, and calculate time saved.",
+    annotations: {
+      title: "Detect Silence Cuts",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -186,6 +230,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "compile_ffmpeg_plan",
     description:
       "Compile a `.sforge.json` project into a frame-compositor and FFmpeg encoder plan for 1080p MP4, 4K 60fps MP4, WebM, or 2-pass palette GIF without executing FFmpeg.",
+    annotations: {
+      title: "Compile FFmpeg Render Plan",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -205,6 +256,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "render_project",
     description:
       "Render a `.sforge.json` project locally via FFmpeg to 1080p/4K MP4, WebM, or 2-pass palette GIF (supports real capture input or explicit synthetic Studio demo input).",
+    annotations: {
+      title: "Render Video Project",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -226,6 +284,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "export_fcpxml",
     description:
       "Export a `.sforge.json` project as DaVinci Resolve, Final Cut Pro & CutBridge-compatible FCPXML v1.10 with rational frame timing, spring camera keyframes, Webcam PiP, captions, and markers.",
+    annotations: {
+      title: "Export FCPXML Timeline",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -240,6 +305,13 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
     name: "export_shot_manifest",
     description:
       "Export a `.sforge.json` project as unified `shot-manifest.json` v1.0 interoperable with CutBridge, ClipForge, and HotClip.",
+    annotations: {
+      title: "Export Shot Manifest",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {

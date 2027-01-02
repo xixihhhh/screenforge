@@ -1,0 +1,20 @@
+{
+  "name": "screenforge",
+  "version": "0.5.1",
+  "description": "Plan and render screen demos with spring auto-zoom, Device Bezels, velocity-driven 3D tilt, Keystroke HUD, silence cuts, FCPXML / shot-manifest export, and 9 local stdio MCP tools.",
+  "icon": "./.claude-plugin/icon.png",
+  "author": {
+    "name": "xixihhhh",
+    "url": "https://github.com/xixihhhh"
+  },
+  "homepage": "https://github.com/xixihhhh/screenforge",
+  "repository": "https://github.com/xixihhhh/screenforge",
+  "license": "MIT",
+  "skills": ["./skills/screenforge"],
+  "mcpServers": {
+    "screenforge": {
+      "command": "screenforge",
+      "args": ["mcp"]
+    }
+  }
+}

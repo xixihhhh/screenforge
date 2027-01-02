@@ -12,7 +12,7 @@ const assetsDir = join(docsDir, "assets");
 const apiDir = join(docsDir, "api");
 
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8"));
-const version = pkg.version || "0.5.0";
+const version = pkg.version || "0.5.1";
 const homepage = "https://xixihhhh.github.io/screenforge/";
 
 mkdirSync(assetsDir, { recursive: true });

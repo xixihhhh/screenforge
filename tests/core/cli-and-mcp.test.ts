@@ -49,7 +49,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it("prints version 0.5.0 and complete help text", async () => {
+  it("prints version 0.5.1 and complete help text", async () => {
     let out = "";
     let err = "";
     const codeV = await runCli(["--version"], {
@@ -148,7 +148,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
 
     const res = await runProcess(process.execPath, [symlinkBin, "--version"]);
     expect(res.code).toBe(0);
-    expect(res.stdout.trim()).toBe("0.5.0");
+    expect(res.stdout.trim()).toBe("0.5.1");
   });
 
   it("exposes all exact 9 MCP tools in tools/list", async () => {
@@ -156,7 +156,20 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     expect((initRes?.result as { serverInfo: { name: string } }).serverInfo.name).toBe("screenforge");
 
     const listRes = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-    const tools = (listRes?.result as { tools: Array<{ name: string }> }).tools;
+    const tools = (
+      listRes?.result as {
+        tools: Array<{
+          name: string;
+          annotations?: {
+            title?: string;
+            readOnlyHint?: boolean;
+            destructiveHint?: boolean;
+            idempotentHint?: boolean;
+            openWorldHint?: boolean;
+          };
+        }>;
+      }
+    ).tools;
     expect(tools.length).toBe(9);
     expect(SCREENFORGE_MCP_TOOLS.length).toBe(9);
     expect(tools.map((t) => t.name)).toEqual([
@@ -170,6 +183,14 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
       "export_fcpxml",
       "export_shot_manifest",
     ]);
+    for (const tool of tools) {
+      expect(typeof tool.annotations?.title).toBe("string");
+      expect((tool.annotations?.title ?? "").length).toBeGreaterThan(0);
+      expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+      expect(typeof tool.annotations?.destructiveHint).toBe("boolean");
+      expect(typeof tool.annotations?.idempotentHint).toBe("boolean");
+      expect(typeof tool.annotations?.openWorldHint).toBe("boolean");
+    }
   });
 
   it("executes all 9 MCP tools cleanly via handleMcpRequest", async () => {

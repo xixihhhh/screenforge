@@ -46,7 +46,7 @@ it("reloads all HTML on upgrade and keeps the navigation handler from restoring 
   const { lifecycle, entries, names, previous, listeners } = worker();
   await lifecycle("install");
   await lifecycle("activate");
-  expect([...names]).toEqual(["sibling-pwa-v1", "other-" + previous, expect.stringMatching(/^screenforge-pwa-v0\.5\.0-sw4-/)]);
+  expect([...names]).toEqual(["sibling-pwa-v1", "other-" + previous, expect.stringMatching(/^screenforge-pwa-v0\.5\.1-sw4-/)]);
   expect(names.has(previous)).toBe(false);
   for (const path of ["./", "./index.html", demo]) {
     expect(entries.get(path)).toBe(new URL(path, scope).href);

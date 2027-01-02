@@ -4,6 +4,13 @@ All notable changes to **ScreenForge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2027-01-02
+
+### Added
+- **Full MCP 2026 Tool Annotations (9/9 tools)**: Added `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) across all 9 ScreenForge MCP tools and enforced explicit boolean-hint assertions in `tests/core/cli-and-mcp.test.ts`.
+- **Official Plugin Manifest & 512×512 Brand Icon**: Added `.claude-plugin/plugin.json` and `.claude-plugin/icon.png` (512×512 PNG), passing `claude plugin validate --strict .` with 0 `ICON_MISSING`.
+- Refreshed offline PWA Service Worker cache key (`screenforge-pwa-v0.5.1-sw4-*`).
+
 ## [0.5.0] - 2026-12-30
 
 ### Added
