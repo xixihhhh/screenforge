@@ -121,6 +121,25 @@ describe("Installed Chrome", () => {
       await tiltToggle.click();
       expect(await tiltToggle.getAttribute("aria-pressed")).toBe("true");
 
+      // 2b. Toggle Smart Click Spotlight Vignette, adjust strength & radius sliders, verify live Canvas diff
+      const spotToggle = page.getByTestId("spotlight-toggle");
+      const spotSlider = page.getByTestId("spotlight-strength");
+      expect(await spotToggle.getAttribute("aria-pressed")).toBe("true");
+      const spotOnPng = await page.getByTestId("cinema-stage-canvas").evaluate(
+        (el: HTMLCanvasElement) => el.toDataURL("image/png"),
+      );
+      await spotSlider.fill("0.9");
+      await spotSlider.dispatchEvent("input");
+      await spotToggle.click();
+      expect(await spotToggle.getAttribute("aria-pressed")).toBe("false");
+      await page.waitForTimeout(60);
+      const spotOffPng = await page.getByTestId("cinema-stage-canvas").evaluate(
+        (el: HTMLCanvasElement) => el.toDataURL("image/png"),
+      );
+      expect(spotOnPng).not.toBe(spotOffPng);
+      await spotToggle.click();
+      expect(await spotToggle.getAttribute("aria-pressed")).toBe("true");
+
       // 3. Open Keys & Text tab, switch HUD positions, adjust duration, insert & preview keystroke HUD capsule
       await page.getByRole("tab", { name: "Keys & Text" }).click();
       const hudToggle = page.getByTestId("keystroke-hud-toggle");

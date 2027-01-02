@@ -38,7 +38,7 @@ function runProcess(
   });
 }
 
-describe("CLI & 9-Tool Stdio MCP Server", () => {
+describe("CLI & 10-Tool Stdio MCP Server", () => {
   let workDir: string;
 
   beforeAll(() => {
@@ -49,7 +49,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     rmSync(workDir, { recursive: true, force: true });
   });
 
-  it("prints version 0.5.1 and complete help text", async () => {
+  it("prints version 0.6.0 and complete help text", async () => {
     let out = "";
     let err = "";
     const codeV = await runCli(["--version"], {
@@ -72,6 +72,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     expect(helpOut).toContain("screenforge auto-zoom");
     expect(helpOut).toContain("screenforge silence-cut");
     expect(helpOut).toContain("screenforge export-fcpxml");
+    expect(helpOut).toContain("screenforge export-cutstudio");
     expect(helpOut).toContain("screenforge init-demo");
     expect(helpOut).toContain("screenforge mcp");
   });
@@ -80,6 +81,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     const demoPath = join(workDir, "demo.sforge.json");
     const fcpxmlPath = join(workDir, "demo.fcpxml");
     const manifestPath = join(workDir, "demo.shot-manifest.json");
+    const overlayPath = join(workDir, "demo.cutstudio.overlay.v1.json");
     const cursorPath = join(workDir, "cursor.json");
     const zoomOutPath = join(workDir, "zooms.json");
     const wavPath = join(workDir, "speech.wav");
@@ -98,6 +100,21 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     expect(await runCli(["export-manifest", demoPath, "-o", manifestPath], silentIo)).toBe(0);
     const man = JSON.parse(readFileSync(manifestPath, "utf8")) as { schema_version: string };
     expect(man.schema_version).toBe("1.0");
+
+    expect(await runCli(["export-cutstudio", demoPath, "-o", overlayPath, "--fps", "60"], silentIo)).toBe(0);
+    const overlay = JSON.parse(readFileSync(overlayPath, "utf8")) as {
+      schema: string;
+      targetTrack: { lane: string; engine: string };
+      v2Clips: unknown[];
+      clickFocusPoints: unknown[];
+      keystrokeHudEvents: unknown[];
+    };
+    expect(overlay.schema).toBe("cutstudio.overlay.v1");
+    expect(overlay.targetTrack.lane).toBe("V2");
+    expect(overlay.targetTrack.engine).toBe("screenforge");
+    expect(overlay.v2Clips.length).toBeGreaterThanOrEqual(3);
+    expect(overlay.clickFocusPoints.length).toBeGreaterThanOrEqual(3);
+    expect(overlay.keystrokeHudEvents.length).toBeGreaterThanOrEqual(3);
 
     expect(await runCli(["auto-zoom", cursorPath, "-o", zoomOutPath], silentIo)).toBe(0);
     const zRes = JSON.parse(readFileSync(zoomOutPath, "utf8")) as { zoomClips: unknown[] };
@@ -148,10 +165,10 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
 
     const res = await runProcess(process.execPath, [symlinkBin, "--version"]);
     expect(res.code).toBe(0);
-    expect(res.stdout.trim()).toBe("0.5.1");
+    expect(res.stdout.trim()).toBe("0.6.0");
   });
 
-  it("exposes all exact 9 MCP tools in tools/list", async () => {
+  it("exposes all exact 10 MCP tools in tools/list", async () => {
     const initRes = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" });
     expect((initRes?.result as { serverInfo: { name: string } }).serverInfo.name).toBe("screenforge");
 
@@ -170,8 +187,8 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
         }>;
       }
     ).tools;
-    expect(tools.length).toBe(9);
-    expect(SCREENFORGE_MCP_TOOLS.length).toBe(9);
+    expect(tools.length).toBe(10);
+    expect(SCREENFORGE_MCP_TOOLS.length).toBe(10);
     expect(tools.map((t) => t.name)).toEqual([
       "create_demo_project",
       "set_studio_presentation",
@@ -182,6 +199,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
       "render_project",
       "export_fcpxml",
       "export_shot_manifest",
+      "export_cutstudio_overlay",
     ]);
     for (const tool of tools) {
       expect(typeof tool.annotations?.title).toBe("string");
@@ -193,7 +211,7 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
     }
   });
 
-  it("executes all 9 MCP tools cleanly via handleMcpRequest", async () => {
+  it("executes all 10 MCP tools cleanly via handleMcpRequest", async () => {
     const demoFile = join(workDir, "mcp-demo.sforge.json");
     const call = async (name: string, args: Record<string, unknown>) => {
       const res = await handleMcpRequest({
@@ -218,6 +236,9 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
       wallpaperPreset: "emerald-dusk",
       tilt3dEnabled: true,
       tilt3dStrength: 0.7,
+      spotlightEnabled: true,
+      spotlightStrength: 0.65,
+      spotlightRadius: 0.22,
       keystrokeEnabled: true,
       keystrokePosition: "bottom-right",
       keystrokeDisplayMs: 1600,
@@ -250,6 +271,24 @@ describe("CLI & 9-Tool Stdio MCP Server", () => {
 
     const r8 = await call("export_shot_manifest", { projectPath: demoFile });
     expect((r8.manifest as { schema_version: string }).schema_version).toBe("1.0");
+
+    const overlayOut = join(workDir, "mcp-overlay.cutstudio.overlay.v1.json");
+    const r9 = await call("export_cutstudio_overlay", {
+      projectPath: demoFile,
+      fps: 60,
+      outputPath: overlayOut,
+    });
+    expect(r9.outputPath).toBe(overlayOut);
+    const overlayPayload = r9.overlay as {
+      schema: string;
+      presentation: { deviceBezel: { style: string }; spotlight: { enabled: boolean; strength: number } };
+      v2Clips: unknown[];
+    };
+    expect(overlayPayload.schema).toBe("cutstudio.overlay.v1");
+    expect(overlayPayload.presentation.deviceBezel.style).toBe("browser-chrome");
+    expect(overlayPayload.presentation.spotlight.enabled).toBe(true);
+    expect(overlayPayload.presentation.spotlight.strength).toBe(0.65);
+    expect(overlayPayload.v2Clips.length).toBeGreaterThanOrEqual(3);
   });
 
   it("speaks both Content-Length framed and newline-delimited JSON-RPC over real stdio process", async () => {

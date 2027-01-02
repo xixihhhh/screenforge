@@ -1,10 +1,10 @@
 /**
- * ScreenForge Zero-Dependency 9-Tool Stdio MCP Server (`screenforge mcp`).
+ * ScreenForge Zero-Dependency 10-Tool Stdio MCP Server (`screenforge mcp`).
  *
  * Implements JSON-RPC 2.0 over stdio supporting BOTH LSP `Content-Length` framing
  * and newline-delimited JSON-RPC frames.
  *
- * Exposes 9 composable product-demo mastering tools:
+ * Exposes 10 composable product-demo mastering tools:
  * 1. `create_demo_project`
  * 2. `set_studio_presentation`
  * 3. `generate_auto_zoom`
@@ -14,6 +14,7 @@
  * 7. `render_project`
  * 8. `export_fcpxml`
  * 9. `export_shot_manifest`
+ * 10. `export_cutstudio_overlay`
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -40,6 +41,7 @@ import {
 import { evaluateCameraTimeline } from "../engine/spring-camera.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
+import { exportCutStudioOverlay } from "../export/cutstudio-overlay.js";
 import { buildFfmpegRenderPlan, renderSettings } from "../render/ffmpeg-plan.js";
 import { renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
 
@@ -105,7 +107,7 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "set_studio_presentation",
     description:
-      "Configure ScreenForge studio presentation on a `.sforge.json` project: Device Bezel (`none`, `macos-window`, `browser-chrome`, `phone-frame`), wallpaper preset, corner radius & shadow, velocity-driven 3D perspective tilt (`tilt3dEnabled`, `tilt3dStrength`), and Keystroke HUD overlay (`keystrokeEnabled`, `keystrokePosition`, `keystrokeDisplayMs`, `keystrokeFadeMs`).",
+      "Configure ScreenForge studio presentation on a `.sforge.json` project: Device Bezel (`none`, `macos-window`, `browser-chrome`, `phone-frame`), wallpaper preset, corner radius & shadow, velocity-driven 3D perspective tilt (`tilt3dEnabled`, `tilt3dStrength`), Smart Click Spotlight vignette (`spotlightEnabled`, `spotlightStrength`, `spotlightRadius`), and Keystroke HUD overlay (`keystrokeEnabled`, `keystrokePosition`, `keystrokeDisplayMs`, `keystrokeFadeMs`).",
     annotations: {
       title: "Set Studio Presentation",
       readOnlyHint: false,
@@ -142,6 +144,9 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
         shadowStrength: { type: "number", description: "Drop shadow strength (0..1)." },
         tilt3dEnabled: { type: "boolean", description: "Enable velocity-driven 3D perspective tilt." },
         tilt3dStrength: { type: "number", description: "Velocity-driven 3D tilt intensity (0..1)." },
+        spotlightEnabled: { type: "boolean", description: "Enable Smart Click Spotlight vignette during active click focus zoom." },
+        spotlightStrength: { type: "number", description: "Smart Click Spotlight dimming intensity (0..1)." },
+        spotlightRadius: { type: "number", description: "Smart Click Spotlight highlight circle radius fraction (0.08..0.55)." },
         keystrokeEnabled: { type: "boolean", description: "Enable Keystroke HUD overlay." },
         keystrokePosition: {
           type: "string",
@@ -321,6 +326,28 @@ export const SCREENFORGE_MCP_TOOLS: McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: "export_cutstudio_overlay",
+    description:
+      "Export a `.sforge.json` project as a `cutstudio.overlay.v1` JSON overlay package containing Device Bezel, velocity 3D tilt, Smart Click Spotlight vignette config, click-focus timestamps, and Keystroke HUD metadata ready to attach to CutStudio V2 overlay tracks.",
+    annotations: {
+      title: "Export CutStudio Overlay Package",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectPath: { type: "string", description: "Path to `.sforge.json` file." },
+        project: { type: "object", description: "Inline ScreenForge project JSON." },
+        fps: { type: "number", description: "Optional output frame rate override." },
+        trackId: { type: "string", description: "Optional CutStudio target V2 track ID." },
+        outputPath: { type: "string", description: "Optional `.cutstudio.overlay.v1.json` output path on disk." },
+      },
+    },
+  },
 ];
 
 function loadProjectFromArgs(args: Record<string, unknown>): ScreenForgeProject {
@@ -351,6 +378,9 @@ function extractPresentationFromArgs(args: Record<string, unknown>): StudioPrese
   if (typeof src.shadowStrength === "number") patch.shadowStrength = src.shadowStrength;
   if (typeof src.tilt3dEnabled === "boolean") patch.tilt3dEnabled = src.tilt3dEnabled;
   if (typeof src.tilt3dStrength === "number") patch.tilt3dStrength = src.tilt3dStrength;
+  if (typeof src.spotlightEnabled === "boolean") patch.spotlightEnabled = src.spotlightEnabled;
+  if (typeof src.spotlightStrength === "number") patch.spotlightStrength = src.spotlightStrength;
+  if (typeof src.spotlightRadius === "number") patch.spotlightRadius = src.spotlightRadius;
   if (typeof src.keystrokeEnabled === "boolean") patch.keystrokeEnabled = src.keystrokeEnabled;
   if (typeof src.keystrokePosition === "string") patch.keystrokePosition = src.keystrokePosition as KeystrokePosition;
   if (typeof src.keystrokeDisplayMs === "number") patch.keystrokeDisplayMs = src.keystrokeDisplayMs;
@@ -520,6 +550,19 @@ export async function executeMcpTool(
       const writtenPath = writeIfRequested(args.outputPath, `${JSON.stringify(manifest, null, 2)}\n`);
       return {
         manifest,
+        ...(writtenPath ? { outputPath: writtenPath } : {}),
+      };
+    }
+
+    case "export_cutstudio_overlay": {
+      const project = loadProjectFromArgs(args);
+      const overlay = exportCutStudioOverlay(project, {
+        fps: typeof args.fps === "number" ? args.fps : undefined,
+        trackId: typeof args.trackId === "string" ? args.trackId : undefined,
+      });
+      const writtenPath = writeIfRequested(args.outputPath, `${JSON.stringify(overlay, null, 2)}\n`);
+      return {
+        overlay,
         ...(writtenPath ? { outputPath: writtenPath } : {}),
       };
     }

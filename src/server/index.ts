@@ -26,6 +26,7 @@ import {
 } from "../engine/silence-cut.js";
 import { toggleProjectSilenceCut } from "../engine/timeline.js";
 import { exportSrt, exportVtt } from "../export/captions.js";
+import { exportCutStudioOverlay } from "../export/cutstudio-overlay.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
 import { buildFfmpegRenderPlan, renderSettings } from "../render/ffmpeg-plan.js";
@@ -632,6 +633,27 @@ export async function createStudioServer(
             `${JSON.stringify(manifest, null, 2)}\n`,
             "application/json; charset=utf-8",
             `${project.id}.shot-manifest.json`,
+          );
+          return;
+        }
+
+        // GET /api/projects/:id/export/cutstudio-overlay
+        if (subPath === "/export/cutstudio-overlay" && method === "GET") {
+          const project = store.getProject(projectId);
+          if (!project) {
+            sendJson(res, 404, { error: `Project '${projectId}' not found.` });
+            return;
+          }
+          const fpsParam = url.searchParams.get("fps");
+          const overlay = exportCutStudioOverlay(project, {
+            fps: fpsParam ? Number(fpsParam) : undefined,
+          });
+          sendText(
+            res,
+            200,
+            `${JSON.stringify(overlay, null, 2)}\n`,
+            "application/json; charset=utf-8",
+            `${project.id}.cutstudio.overlay.v1.json`,
           );
           return;
         }

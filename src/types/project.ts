@@ -5,8 +5,13 @@
 
 import { safeCursorEvents } from "../engine/cursor-privacy.js";
 
-export const SCREENFORGE_VERSION = "0.5.1";
+export const SCREENFORGE_VERSION = "0.6.0";
 export const SCREENFORGE_SCHEMA_VERSION = "1.0" as const;
+
+export const DEFAULT_SPOTLIGHT_STRENGTH = 0.55;
+export const DEFAULT_SPOTLIGHT_RADIUS = 0.24;
+export const MIN_SPOTLIGHT_RADIUS = 0.08;
+export const MAX_SPOTLIGHT_RADIUS = 0.55;
 
 export type AspectRatio = "16:9" | "9:16" | "1:1" | "4:3";
 export type SpringPreset = "snappy" | "smooth" | "cinematic" | "mechanical";
@@ -275,6 +280,12 @@ export interface ZoomClip {
   followCursor: boolean;
   springPreset: SpringPreset;
   label?: string;
+  /** Optional per-clip click spotlight override */
+  spotlight?: boolean;
+  /** Optional per-clip spotlight vignette strength override in [0, 1] */
+  spotlightStrength?: number;
+  /** Optional per-clip spotlight highlight radius fraction override in [0.08, 0.55] */
+  spotlightRadius?: number;
 }
 
 export interface WebcamPipClip {
@@ -349,6 +360,14 @@ export interface KeystrokeHudConfig {
   fadeMs: number;
 }
 
+export interface SpotlightConfig {
+  enabled: boolean;
+  /** Soft-edge vignette dimming intensity around active click focus in [0, 1] */
+  strength: number;
+  /** Luminous highlight circle radius as fraction of stage content min-dimension in [0.08, 0.55] */
+  radius: number;
+}
+
 export interface StageStyle {
   aspectRatio: AspectRatio;
   paddingPct: number;
@@ -365,6 +384,12 @@ export interface StageStyle {
   tilt3dEnabled?: boolean;
   /** 3D perspective tilt intensity in [0, 1] */
   tilt3dStrength?: number;
+  /** Enable Smart Click Spotlight vignette when zooming onto click hotspots */
+  spotlightEnabled?: boolean;
+  /** Smart Click Spotlight vignette strength in [0, 1] */
+  spotlightStrength?: number;
+  /** Smart Click Spotlight highlight circle radius fraction in [0.08, 0.55] */
+  spotlightRadius?: number;
   /** Keystroke HUD overlay visibility, placement & timing envelope */
   keystrokeHud?: KeystrokeHudConfig;
   cursorScale: number;
@@ -384,6 +409,9 @@ export interface StudioPresentationPatch {
   shadowStrength?: number;
   tilt3dEnabled?: boolean;
   tilt3dStrength?: number;
+  spotlightEnabled?: boolean;
+  spotlightStrength?: number;
+  spotlightRadius?: number;
   keystrokeEnabled?: boolean;
   keystrokePosition?: KeystrokePosition;
   keystrokeDisplayMs?: number;
@@ -569,6 +597,23 @@ export function defaultKeystrokeHudConfig(): KeystrokeHudConfig {
   };
 }
 
+export function defaultSpotlightConfig(): SpotlightConfig {
+  return {
+    enabled: true,
+    strength: DEFAULT_SPOTLIGHT_STRENGTH,
+    radius: DEFAULT_SPOTLIGHT_RADIUS,
+  };
+}
+
+export function resolveSpotlightConfig(stage: Partial<StageStyle> | undefined): SpotlightConfig {
+  const defaults = defaultSpotlightConfig();
+  return {
+    enabled: stage?.spotlightEnabled ?? defaults.enabled,
+    strength: clamp(stage?.spotlightStrength ?? defaults.strength, 0, 1),
+    radius: clamp(stage?.spotlightRadius ?? defaults.radius, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS),
+  };
+}
+
 export function defaultStageStyle(): StageStyle {
   return {
     aspectRatio: "16:9",
@@ -583,6 +628,9 @@ export function defaultStageStyle(): StageStyle {
     motionBlurStrength: 0.35,
     tilt3dEnabled: true,
     tilt3dStrength: 0.45,
+    spotlightEnabled: true,
+    spotlightStrength: DEFAULT_SPOTLIGHT_STRENGTH,
+    spotlightRadius: DEFAULT_SPOTLIGHT_RADIUS,
     keystrokeHud: defaultKeystrokeHudConfig(),
     cursorScale: 1.25,
     cursorVisible: true,
@@ -706,6 +754,17 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
     motionBlurStrength: clamp(input.stage?.motionBlurStrength ?? stageDefaults.motionBlurStrength, 0, 1),
     tilt3dEnabled: input.stage?.tilt3dEnabled ?? stageDefaults.tilt3dEnabled,
     tilt3dStrength: clamp(input.stage?.tilt3dStrength ?? stageDefaults.tilt3dStrength ?? 0.45, 0, 1),
+    spotlightEnabled: input.stage?.spotlightEnabled ?? stageDefaults.spotlightEnabled,
+    spotlightStrength: clamp(
+      input.stage?.spotlightStrength ?? stageDefaults.spotlightStrength ?? DEFAULT_SPOTLIGHT_STRENGTH,
+      0,
+      1,
+    ),
+    spotlightRadius: clamp(
+      input.stage?.spotlightRadius ?? stageDefaults.spotlightRadius ?? DEFAULT_SPOTLIGHT_RADIUS,
+      MIN_SPOTLIGHT_RADIUS,
+      MAX_SPOTLIGHT_RADIUS,
+    ),
     keystrokeHud: {
       enabled: rawHud?.enabled ?? hudDefaults.enabled,
       position: validHudPos(rawHud?.position),
@@ -763,6 +822,13 @@ export function normalizeProject(input: Partial<ScreenForgeProject>): ScreenForg
       followCursor: z.followCursor ?? true,
       springPreset: z.springPreset in SPRING_PRESETS ? z.springPreset : "smooth",
       ...(z.label ? { label: z.label } : {}),
+      ...(z.spotlight !== undefined ? { spotlight: Boolean(z.spotlight) } : {}),
+      ...(typeof z.spotlightStrength === "number" && Number.isFinite(z.spotlightStrength)
+        ? { spotlightStrength: clamp(z.spotlightStrength, 0, 1) }
+        : {}),
+      ...(typeof z.spotlightRadius === "number" && Number.isFinite(z.spotlightRadius)
+        ? { spotlightRadius: clamp(z.spotlightRadius, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS) }
+        : {}),
     }))
     .sort((a, b) => a.startMs - b.startMs);
 
@@ -921,6 +987,11 @@ export function applyStudioPresentation(
     ...(patch.shadowStrength !== undefined ? { shadowStrength: clamp(patch.shadowStrength, 0, 1) } : {}),
     ...(patch.tilt3dEnabled !== undefined ? { tilt3dEnabled: Boolean(patch.tilt3dEnabled) } : {}),
     ...(patch.tilt3dStrength !== undefined ? { tilt3dStrength: clamp(patch.tilt3dStrength, 0, 1) } : {}),
+    ...(patch.spotlightEnabled !== undefined ? { spotlightEnabled: Boolean(patch.spotlightEnabled) } : {}),
+    ...(patch.spotlightStrength !== undefined ? { spotlightStrength: clamp(patch.spotlightStrength, 0, 1) } : {}),
+    ...(patch.spotlightRadius !== undefined
+      ? { spotlightRadius: clamp(patch.spotlightRadius, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS) }
+      : {}),
     keystrokeHud: {
       enabled: patch.keystrokeEnabled ?? currentHud.enabled,
       position: nextHudPosition,

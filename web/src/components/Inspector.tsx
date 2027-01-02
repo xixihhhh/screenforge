@@ -1,6 +1,8 @@
 import { SourceMasks, type MaskPreviewProps } from "./SourceMasks.js";
 import { useMemo, useRef } from "react";
 import {
+  MAX_SPOTLIGHT_RADIUS,
+  MIN_SPOTLIGHT_RADIUS,
   SPRING_PRESETS,
   type DeviceBezelStyle,
   type KeystrokePosition,
@@ -18,6 +20,7 @@ import {
   clamp,
   defaultKeystrokeHudConfig,
   resolveDeviceBezel,
+  resolveSpotlightConfig,
   stepSpring1D,
 } from "../../../src/browser-engine.js";
 import { type Locale, MESSAGES } from "../i18n.js";
@@ -135,6 +138,7 @@ export function Inspector({
   const activeBezel = resolveDeviceBezel(project.stage.windowFrame);
   const tiltEnabled = project.stage.tilt3dEnabled !== false;
   const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
+  const spotlightCfg = resolveSpotlightConfig(project.stage);
   const keystrokeHud = project.stage.keystrokeHud ?? defaultKeystrokeHudConfig();
 
   const handleXYPointer = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -311,6 +315,53 @@ export function Inspector({
                   disabled={!tiltEnabled}
                   value={tiltStrength}
                   onChange={(e) => onApplyPresentation({ tilt3dStrength: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+
+            <div className="field-section">
+              <div className="toggle-row">
+                <span>{t.spotlightHeading}</span>
+                <button
+                  type="button"
+                  className={`switch-btn${spotlightCfg.enabled ? " on" : ""}`}
+                  data-testid="spotlight-toggle"
+                  onClick={() => onApplyPresentation({ spotlightEnabled: !spotlightCfg.enabled })}
+                  aria-pressed={spotlightCfg.enabled}
+                >
+                  <span className="switch-knob" />
+                </button>
+              </div>
+              <label className="slider-row">
+                <div className="slider-header">
+                  <span>{t.spotlightStrength}</span>
+                  <span className="slider-val">{Math.round(spotlightCfg.strength * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="spotlight-strength"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  disabled={!spotlightCfg.enabled}
+                  value={spotlightCfg.strength}
+                  onChange={(e) => onApplyPresentation({ spotlightStrength: Number(e.target.value) })}
+                />
+              </label>
+              <label className="slider-row">
+                <div className="slider-header">
+                  <span>{t.spotlightRadius}</span>
+                  <span className="slider-val">{Math.round(spotlightCfg.radius * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="spotlight-radius"
+                  min={MIN_SPOTLIGHT_RADIUS}
+                  max={MAX_SPOTLIGHT_RADIUS}
+                  step={0.02}
+                  disabled={!spotlightCfg.enabled}
+                  value={spotlightCfg.radius}
+                  onChange={(e) => onApplyPresentation({ spotlightRadius: Number(e.target.value) })}
                 />
               </label>
             </div>

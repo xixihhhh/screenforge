@@ -201,6 +201,14 @@ export function CinemaStage({
                     </strong>
                   </div>
                 )}
+              {frame.spotlight?.enabled && frame.spotlight.intensity > 0.05 && (
+                <div className="telemetry-chip tabular hide-mobile" data-testid="spotlight-readout">
+                  <span>{t.spotlightBadge}</span>
+                  <strong style={{ color: "#93C5FD" }}>
+                    {Math.round(frame.spotlight.intensity * 100)}%
+                  </strong>
+                </div>
+              )}
             </div>
           </div>
         </div>

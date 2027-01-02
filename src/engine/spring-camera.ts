@@ -11,11 +11,14 @@ import {
   type CaptionCue,
   type CursorTrack,
   type KeystrokeClip,
+  MAX_SPOTLIGHT_RADIUS,
+  MIN_SPOTLIGHT_RADIUS,
   SPRING_PRESETS,
   type ScreenForgeProject,
   type SpringPreset,
   type ZoomClip,
   clamp,
+  resolveSpotlightConfig,
 } from "../types/project.js";
 import { getTimelineDurationMs, mapTimelineToSourceMs } from "./timeline.js";
 
@@ -66,6 +69,22 @@ export interface CameraTilt3DState {
   highlightAngleRad: number;
   /** Deterministic perspective projection matrix & corner bounds */
   matrix: Tilt3DMatrix2D;
+}
+
+export interface CameraSpotlightState {
+  enabled: boolean;
+  /** Effective smooth spotlight dimming intensity in [0, 1] */
+  intensity: number;
+  /** Configured maximum spotlight strength in [0, 1] */
+  strength: number;
+  /** Luminous highlight circle radius fraction in [0.08, 0.55] */
+  radius: number;
+  /** Highlight focus X in normalized source coordinates [0, 1] */
+  focusX: number;
+  /** Highlight focus Y in normalized source coordinates [0, 1] */
+  focusY: number;
+  /** Smoothly damped spotlight expansion progress in [0, 1] */
+  progress: number;
 }
 
 export interface KeystrokeEnvelope {
@@ -153,6 +172,8 @@ export interface CameraFrameState {
   motionBlurAngleRad: number;
   /** Velocity-driven subtle 3D perspective tilt state */
   tilt3d: CameraTilt3DState;
+  /** Smart click spotlight vignette state */
+  spotlight: CameraSpotlightState;
   cursor: CameraCursorState;
   activeRipples: ClickRippleState[];
   activeZoomClipId: string | null;
@@ -182,6 +203,52 @@ const TILT_SMOOTHING_SPRING: SpringParams = {
   damping: 27,
   mass: 1.0,
 };
+
+/** Smooth critically-damped spotlight vignette expansion/retraction spring. */
+const SPOTLIGHT_SMOOTHING_SPRING: SpringParams = {
+  stiffness: 165,
+  damping: 26,
+  mass: 1.0,
+};
+
+/**
+ * Pure deterministic spotlight state builder, strictly clamped across all numeric bounds.
+ */
+export function buildSpotlightState(
+  progress: number,
+  focusX: number,
+  focusY: number,
+  strength: number,
+  radius: number,
+  enabled: boolean,
+): CameraSpotlightState {
+  const safeStrength = clamp(Number.isFinite(strength) ? strength : 0, 0, 1);
+  const safeRadius = clamp(Number.isFinite(radius) ? radius : 0.24, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS);
+  const safeX = clamp(Number.isFinite(focusX) ? focusX : 0.5, 0, 1);
+  const safeY = clamp(Number.isFinite(focusY) ? focusY : 0.5, 0, 1);
+  if (!enabled || safeStrength <= 1e-6) {
+    return {
+      enabled: false,
+      intensity: 0,
+      strength: safeStrength,
+      radius: safeRadius,
+      focusX: safeX,
+      focusY: safeY,
+      progress: 0,
+    };
+  }
+  const safeProgress = clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
+  const eased = safeProgress * safeProgress * (3 - 2 * safeProgress);
+  return {
+    enabled: true,
+    intensity: clamp(eased * safeStrength, 0, 1),
+    strength: safeStrength,
+    radius: safeRadius,
+    focusX: safeX,
+    focusY: safeY,
+    progress: safeProgress,
+  };
+}
 
 /**
  * Projects a normalized card coordinate `(u, v)` in `[-1, 1]^2` under pitch (X) and yaw (Y)
@@ -589,8 +656,14 @@ export function* iterateCameraFrames(
   let curY: Spring1DState = { value: initialCursor.y, velocity: 0 };
   let tiltPitch: Spring1DState = { value: 0, velocity: 0 };
   let tiltYaw: Spring1DState = { value: 0, velocity: 0 };
+  let spotProgress: Spring1DState = { value: 0, velocity: 0 };
+  let spotX: Spring1DState = { value: initialCursor.x, velocity: 0 };
+  let spotY: Spring1DState = { value: initialCursor.y, velocity: 0 };
   const tiltEnabled = project.stage.tilt3dEnabled !== false;
   const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
+  const spotBase = resolveSpotlightConfig(project.stage);
+  let lastSpotStrength = spotBase.strength;
+  let lastSpotRadius = spotBase.radius;
 
   let activePreset: SpringPreset = "smooth";
   const frameIntervalMs = 1000 / safeFps;
@@ -643,6 +716,29 @@ export function* iterateCameraFrames(
         tiltPitch = { value: 0, velocity: 0 };
         tiltYaw = { value: 0, velocity: 0 };
       }
+
+      const clipSpotEnabled = zoom ? (zoom.spotlight ?? spotBase.enabled) : spotBase.enabled;
+      const effSpotStrength = clamp(zoom?.spotlightStrength ?? spotBase.strength, 0, 1);
+      const effSpotRadius = clamp(
+        zoom?.spotlightRadius ?? spotBase.radius,
+        MIN_SPOTLIGHT_RADIUS,
+        MAX_SPOTLIGHT_RADIUS,
+      );
+      if (zoom && clipSpotEnabled && effSpotStrength > 1e-6) {
+        lastSpotStrength = effSpotStrength;
+        lastSpotRadius = effSpotRadius;
+        const zoomEngage = clamp((camScale.value - 1.02) / 0.28, 0.25, 1);
+        spotProgress = stepSpring1D(spotProgress, zoomEngage, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+        spotX = stepSpring1D(spotX, targetX, CURSOR_SMOOTHING_SPRING, FIXED_STEP_SEC);
+        spotY = stepSpring1D(spotY, targetY, CURSOR_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      } else if (spotBase.enabled && spotBase.strength > 1e-6) {
+        const tailEngage = clamp((camScale.value - 1.04) / 0.36, 0, 1);
+        spotProgress = stepSpring1D(spotProgress, tailEngage, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+        spotX = stepSpring1D(spotX, curX.value, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+        spotY = stepSpring1D(spotY, curY.value, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      } else {
+        spotProgress = { value: 0, velocity: 0 };
+      }
     }
   };
 
@@ -679,6 +775,14 @@ export function* iterateCameraFrames(
       motionBlurMagnitude,
       motionBlurAngleRad,
       tilt3d: buildTilt3DState(tiltPitch.value, tiltYaw.value, tiltStrength, tiltEnabled),
+      spotlight: buildSpotlightState(
+        spotProgress.value,
+        spotX.value,
+        spotY.value,
+        activeZoom?.spotlightStrength ?? lastSpotStrength,
+        activeZoom?.spotlightRadius ?? lastSpotRadius,
+        activeZoom ? (activeZoom.spotlight ?? spotBase.enabled) : spotBase.enabled,
+      ),
       cursor: {
         x: clamp(curX.value, 0, 1),
         y: clamp(curY.value, 0, 1),
@@ -717,8 +821,14 @@ export function evaluateCameraAt(
   let curY: Spring1DState = { value: initialCursor.y, velocity: 0 };
   let tiltPitch: Spring1DState = { value: 0, velocity: 0 };
   let tiltYaw: Spring1DState = { value: 0, velocity: 0 };
+  let spotProgress: Spring1DState = { value: 0, velocity: 0 };
+  let spotX: Spring1DState = { value: initialCursor.x, velocity: 0 };
+  let spotY: Spring1DState = { value: initialCursor.y, velocity: 0 };
   const tiltEnabled = project.stage.tilt3dEnabled !== false;
   const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
+  const spotBase = resolveSpotlightConfig(project.stage);
+  let lastSpotStrength = spotBase.strength;
+  let lastSpotRadius = spotBase.radius;
   let activePreset: SpringPreset = "smooth";
 
   const stepMs = FIXED_STEP_SEC * 1000;
@@ -762,6 +872,29 @@ export function evaluateCameraAt(
       tiltPitch = { value: 0, velocity: 0 };
       tiltYaw = { value: 0, velocity: 0 };
     }
+
+    const clipSpotEnabled = zoom ? (zoom.spotlight ?? spotBase.enabled) : spotBase.enabled;
+    const effSpotStrength = clamp(zoom?.spotlightStrength ?? spotBase.strength, 0, 1);
+    const effSpotRadius = clamp(
+      zoom?.spotlightRadius ?? spotBase.radius,
+      MIN_SPOTLIGHT_RADIUS,
+      MAX_SPOTLIGHT_RADIUS,
+    );
+    if (zoom && clipSpotEnabled && effSpotStrength > 1e-6) {
+      lastSpotStrength = effSpotStrength;
+      lastSpotRadius = effSpotRadius;
+      const zoomEngage = clamp((camScale.value - 1.02) / 0.28, 0.25, 1);
+      spotProgress = stepSpring1D(spotProgress, zoomEngage, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      spotX = stepSpring1D(spotX, targetX, CURSOR_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      spotY = stepSpring1D(spotY, targetY, CURSOR_SMOOTHING_SPRING, FIXED_STEP_SEC);
+    } else if (spotBase.enabled && spotBase.strength > 1e-6) {
+      const tailEngage = clamp((camScale.value - 1.04) / 0.36, 0, 1);
+      spotProgress = stepSpring1D(spotProgress, tailEngage, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      spotX = stepSpring1D(spotX, curX.value, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+      spotY = stepSpring1D(spotY, curY.value, SPOTLIGHT_SMOOTHING_SPRING, FIXED_STEP_SEC);
+    } else {
+      spotProgress = { value: 0, velocity: 0 };
+    }
   }
 
   const mapping = mapTimelineToSourceMs(project.videoSegments, clampedMs);
@@ -792,6 +925,14 @@ export function evaluateCameraAt(
     motionBlurMagnitude,
     motionBlurAngleRad,
     tilt3d: buildTilt3DState(tiltPitch.value, tiltYaw.value, tiltStrength, tiltEnabled),
+    spotlight: buildSpotlightState(
+      spotProgress.value,
+      spotX.value,
+      spotY.value,
+      activeZoom?.spotlightStrength ?? lastSpotStrength,
+      activeZoom?.spotlightRadius ?? lastSpotRadius,
+      activeZoom ? (activeZoom.spotlight ?? spotBase.enabled) : spotBase.enabled,
+    ),
     cursor: {
       x: clamp(curX.value, 0, 1),
       y: clamp(curY.value, 0, 1),
@@ -846,6 +987,7 @@ export function createCameraEvaluator(
       const speed = Math.hypot(vx, vy);
       const tiltEnabled = project.stage.tilt3dEnabled !== false;
       const tiltStrength = clamp(project.stage.tilt3dStrength ?? 0.45, 0, 1);
+      const spotEnabled = a.spotlight.enabled || b.spotlight.enabled;
 
       return {
         timelineMs: clampedMs,
@@ -865,6 +1007,14 @@ export function createCameraEvaluator(
           lerp(a.tilt3d.yawDeg, b.tilt3d.yawDeg),
           tiltStrength,
           tiltEnabled,
+        ),
+        spotlight: buildSpotlightState(
+          lerp(a.spotlight.progress, b.spotlight.progress),
+          lerp(a.spotlight.focusX, b.spotlight.focusX),
+          lerp(a.spotlight.focusY, b.spotlight.focusY),
+          lerp(a.spotlight.strength, b.spotlight.strength),
+          lerp(a.spotlight.radius, b.spotlight.radius),
+          spotEnabled,
         ),
         cursor: {
           x: clamp(lerp(a.cursor.x, b.cursor.x), 0, 1),

@@ -25,6 +25,7 @@ import { createDemoProject } from "../engine/demo-project.js";
 import { detectSilenceFromWav } from "../engine/silence-cut.js";
 import { exportFcpxml } from "../export/fcpxml.js";
 import { exportShotManifest } from "../export/shot-manifest.js";
+import { exportCutStudioOverlay } from "../export/cutstudio-overlay.js";
 import { renderSettings } from "../render/ffmpeg-plan.js";
 import { renderProjectWithFfmpeg } from "../render/ffmpeg-renderer.js";
 import { startMcpStdioServer } from "../mcp/server.js";
@@ -46,14 +47,15 @@ Spring-Physics Auto-Zoom NLE Timeline, Studio Bezels & 3D Tilt, Keystroke HUD, S
 
 Usage:
   screenforge studio [--port 4190] [--host 127.0.0.1] [--db .screenforge/projects.sqlite] [--static docs]
-  screenforge present <project.sforge.json> -o <out.sforge.json> [--bezel none|macos-window|browser-chrome|phone-frame] [--wallpaper <preset>] [--window-title <title>] [--window-url <url>] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-hud on|off] [--keystroke-position bottom-left|bottom-center|bottom-right] [--keystroke-duration <ms>] [--keystroke-fade <ms>]
-  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--encoder auto|software|hardware] [--audio-mastering off|podcast-16lufs|clean-voice] [--bezel ...] [--wallpaper ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-hud on|off] [--keystroke-position ...] [--keystroke-duration <ms>] [--synthetic] [--dry-run] [--json]
+  screenforge present <project.sforge.json> -o <out.sforge.json> [--bezel none|macos-window|browser-chrome|phone-frame] [--wallpaper <preset>] [--window-title <title>] [--window-url <url>] [--tilt-3d on|off] [--tilt-strength 0..1] [--spotlight on|off] [--spotlight-strength 0..1] [--spotlight-radius 0.08..0.55] [--keystroke-hud on|off] [--keystroke-position bottom-left|bottom-center|bottom-right] [--keystroke-duration <ms>] [--keystroke-fade <ms>]
+  screenforge render <project.sforge.json> -o <out.mp4|out.gif|out.webm> [--input <video.mp4>] [--res 1080p|4k|webm|gif] [--fps 30|60] [--encoder auto|software|hardware] [--audio-mastering off|podcast-16lufs|clean-voice] [--bezel ...] [--wallpaper ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--spotlight on|off] [--spotlight-strength 0..1] [--spotlight-radius 0.08..0.55] [--keystroke-hud on|off] [--keystroke-position ...] [--keystroke-duration <ms>] [--synthetic] [--dry-run] [--json]
   screenforge import-telemetry <project.sforge.json> <demo.sforge-telemetry.json> -o <edited.sforge.json> [--offset-ms 0] [--keystroke-position bottom-left|bottom-center|bottom-right] [--keystroke-duration 1250]
   screenforge auto-zoom <cursor.json> [-o <out.json>] [--min-scale 1.55] [--max-scale 2.35] [--preset smooth]
   screenforge silence-cut <audio.wav> [-o <out.json>] [--threshold -34] [--min-silence 450] [--padding 120]
   screenforge export-fcpxml <project.sforge.json> [-o <out.fcpxml>] [--fps 60]
   screenforge export-manifest <project.sforge.json> [-o <out.shot-manifest.json>]
-  screenforge init-demo <out.sforge.json> [--name "Demo"] [--silence-cut] [--bezel ...] [--wallpaper ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--keystroke-position ...] [--keystroke-duration <ms>]
+  screenforge export-cutstudio <project.sforge.json> [-o <out.cutstudio.overlay.v1.json>] [--fps 60] [--track-id v2-screenforge-overlay]
+  screenforge init-demo <out.sforge.json> [--name "Demo"] [--silence-cut] [--bezel ...] [--wallpaper ...] [--tilt-3d on|off] [--tilt-strength 0..1] [--spotlight on|off] [--spotlight-strength 0..1] [--spotlight-radius 0.08..0.55] [--keystroke-position ...] [--keystroke-duration <ms>]
   screenforge mcp
   screenforge --version
   screenforge --help
@@ -152,6 +154,12 @@ function extractPresentationPatch(flags: Record<string, string | boolean>): Stud
   if (tiltEnabled !== undefined) patch.tilt3dEnabled = tiltEnabled;
   const tiltStrength = getNumberFlag(flags, "tilt-strength");
   if (tiltStrength !== undefined) patch.tilt3dStrength = tiltStrength;
+  const spotlightEnabled = getToggleFlag(flags, "spotlight", "no-spotlight");
+  if (spotlightEnabled !== undefined) patch.spotlightEnabled = spotlightEnabled;
+  const spotlightStrength = getNumberFlag(flags, "spotlight-strength");
+  if (spotlightStrength !== undefined) patch.spotlightStrength = spotlightStrength;
+  const spotlightRadius = getNumberFlag(flags, "spotlight-radius");
+  if (spotlightRadius !== undefined) patch.spotlightRadius = spotlightRadius;
   const keystrokeEnabled = getToggleFlag(flags, "keystroke-hud", "no-keystroke-hud");
   if (keystrokeEnabled !== undefined) patch.keystrokeEnabled = keystrokeEnabled;
   const keystrokePosition = getStringFlag(flags, "keystroke-position");
@@ -231,7 +239,7 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
           io.stdout(`${JSON.stringify({ outputPath: abs, stage: updated.stage, keystrokeCount: updated.keystrokes.length }, null, 2)}\n`);
         } else {
           io.stdout(
-            `Updated Studio presentation -> ${abs} (bezel: ${updated.stage.windowFrame}, tilt3d: ${updated.stage.tilt3dEnabled ? `${Math.round((updated.stage.tilt3dStrength ?? 0) * 100)}%` : "off"}, keystrokeHud: ${updated.stage.keystrokeHud?.enabled ? `${updated.stage.keystrokeHud.position} ${updated.stage.keystrokeHud.displayMs}ms` : "off"})\n`,
+            `Updated Studio presentation -> ${abs} (bezel: ${updated.stage.windowFrame}, tilt3d: ${updated.stage.tilt3dEnabled ? `${Math.round((updated.stage.tilt3dStrength ?? 0) * 100)}%` : "off"}, spotlight: ${updated.stage.spotlightEnabled !== false ? `${Math.round((updated.stage.spotlightStrength ?? 0) * 100)}%` : "off"}, keystrokeHud: ${updated.stage.keystrokeHud?.enabled ? `${updated.stage.keystrokeHud.position} ${updated.stage.keystrokeHud.displayMs}ms` : "off"})\n`,
           );
         }
         return 0;
@@ -339,6 +347,30 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
         if (outPath) {
           const abs = writeFileEnsureDir(outPath, json);
           io.stdout(`Exported shot-manifest v1.0 -> ${abs}\n`);
+        } else {
+          io.stdout(json);
+        }
+        return 0;
+      }
+
+      case "export-cutstudio": {
+        const projectPath = positional[1];
+        if (!projectPath) {
+          io.stderr("Usage: screenforge export-cutstudio <project.sforge.json> [-o <out.cutstudio.overlay.v1.json>] [--fps 60]\n");
+          return 1;
+        }
+        const project = loadProjectFile(projectPath);
+        const overlay = exportCutStudioOverlay(project, {
+          fps: getNumberFlag(flags, "fps"),
+          trackId: getStringFlag(flags, "track-id"),
+        });
+        const json = `${JSON.stringify(overlay, null, 2)}\n`;
+        const outPath = getStringFlag(flags, "o", "output");
+        if (outPath) {
+          const abs = writeFileEnsureDir(outPath, json);
+          io.stdout(
+            `Exported cutstudio.overlay.v1 (${overlay.v2Clips.length} V2 clips, ${overlay.clickFocusPoints.length} focus points, ${overlay.keystrokeHudEvents.length} HUD events) -> ${abs}\n`,
+          );
         } else {
           io.stdout(json);
         }

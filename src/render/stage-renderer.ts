@@ -898,6 +898,53 @@ function drawFramedWindowContents(
     y: layout.contentY + ((ny - viewport.y) / viewport.height) * layout.contentH,
   });
 
+  // 4.5 Smart Click Spotlight Vignette (smooth highlight circle + soft-edge vignette synced across Canvas & FFmpeg)
+  const spotlight = frame.spotlight;
+  if (spotlight?.enabled && spotlight.intensity > 0.004) {
+    const spotPos = mapSourceToStage(spotlight.focusX, spotlight.focusY);
+    const minDim = Math.min(layout.contentW, layout.contentH);
+    const innerR = Math.max(12, minDim * spotlight.radius * (0.86 + 0.14 * spotlight.progress));
+    const maxCornerDist = Math.max(
+      Math.hypot(spotPos.x - layout.contentX, spotPos.y - layout.contentY),
+      Math.hypot(layout.contentX + layout.contentW - spotPos.x, spotPos.y - layout.contentY),
+      Math.hypot(spotPos.x - layout.contentX, layout.contentY + layout.contentH - spotPos.y),
+      Math.hypot(layout.contentX + layout.contentW - spotPos.x, layout.contentY + layout.contentH - spotPos.y),
+    );
+    const outerR = Math.max(innerR * 2.1, maxCornerDist);
+    const dimAlpha = clamp(spotlight.intensity * 0.74, 0, 0.78);
+
+    targetCtx.save();
+    const vig = targetCtx.createRadialGradient(
+      spotPos.x,
+      spotPos.y,
+      innerR * 0.62,
+      spotPos.x,
+      spotPos.y,
+      outerR,
+    );
+    vig.addColorStop(0, "rgba(5, 8, 15, 0)");
+    vig.addColorStop(0.28, `rgba(5, 8, 15, ${(dimAlpha * 0.12).toFixed(4)})`);
+    vig.addColorStop(0.62, `rgba(5, 8, 15, ${(dimAlpha * 0.72).toFixed(4)})`);
+    vig.addColorStop(1, `rgba(5, 8, 15, ${dimAlpha.toFixed(4)})`);
+    targetCtx.fillStyle = vig;
+    targetCtx.fillRect(layout.contentX, layout.contentY, layout.contentW, layout.contentH);
+
+    // Subtle luminous highlight ring framing the click focus area
+    const ringAlpha = clamp(spotlight.intensity * 0.42, 0, 0.45);
+    targetCtx.strokeStyle = `rgba(96, 165, 250, ${(ringAlpha * 0.52).toFixed(4)})`;
+    targetCtx.lineWidth = Math.max(3, minDim * 0.0085);
+    targetCtx.beginPath();
+    targetCtx.arc(spotPos.x, spotPos.y, innerR, 0, Math.PI * 2);
+    targetCtx.stroke();
+
+    targetCtx.strokeStyle = `rgba(255, 255, 255, ${ringAlpha.toFixed(4)})`;
+    targetCtx.lineWidth = Math.max(1.2, minDim * 0.0028);
+    targetCtx.beginPath();
+    targetCtx.arc(spotPos.x, spotPos.y, innerR, 0, Math.PI * 2);
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
+
   // 5. Click Ripple Rings (Vermilion `#FF4D2E`)
   for (const ripple of frame.activeRipples) {
     const pos = mapSourceToStage(ripple.x, ripple.y);

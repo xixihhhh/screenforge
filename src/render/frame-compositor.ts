@@ -6,6 +6,7 @@ import { iterateCameraFrames } from "../engine/spring-camera.js";
 import {
   defaultKeystrokeHudConfig,
   normalizeWindowFrame,
+  resolveSpotlightConfig,
   validateRedactionMasks,
   type RedactionMask,
   type ScreenForgeProject,
@@ -133,7 +134,8 @@ export async function* composeFrames(
   plan: CompiledFfmpegPlan,
   inputs: StageInputs,
 ): AsyncGenerator<Buffer> {
-  // Ensure studio presentation defaults (bezel, 3D tilt, keystroke HUD envelope) are resolved cleanly.
+  // Ensure studio presentation defaults (bezel, 3D tilt, spotlight vignette, keystroke HUD) are resolved cleanly.
+  const spotlightCfg = resolveSpotlightConfig(project.stage);
   const preparedProject: ScreenForgeProject = {
     ...project,
     stage: {
@@ -141,6 +143,9 @@ export async function* composeFrames(
       windowFrame: normalizeWindowFrame(project.stage.windowFrame, "macos-window"),
       tilt3dEnabled: project.stage.tilt3dEnabled ?? true,
       tilt3dStrength: project.stage.tilt3dStrength ?? 0.45,
+      spotlightEnabled: spotlightCfg.enabled,
+      spotlightStrength: spotlightCfg.strength,
+      spotlightRadius: spotlightCfg.radius,
       keystrokeHud: project.stage.keystrokeHud ?? defaultKeystrokeHudConfig(),
     },
   };

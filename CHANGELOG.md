@@ -4,6 +4,13 @@ All notable changes to **ScreenForge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2027-01-02
+
+### Added
+- **Smart Click Spotlight Vignette**: Critically damped highlight circle + soft-edge dimming vignette (`spotlightEnabled`, `spotlightStrength` `0..1`, `spotlightRadius` `0.08..0.55`) that smoothly expands during click-focus zooms and retracts smoothly on zoom-out, synchronized across Canvas preview, browser WebM, and local FFmpeg frame composition (`src/types/project.ts`, `src/engine/auto-zoom.ts`, `src/engine/spring-camera.ts`, `src/render/stage-renderer.ts`, `src/render/frame-compositor.ts`, `src/browser-engine.ts`).
+- **CutStudio V2 Overlay Track Package (`cutstudio.overlay.v1`)**: Added `src/export/cutstudio-overlay.ts`, CLI `screenforge export-cutstudio`, HTTP endpoint `GET /api/projects/:id/export/cutstudio-overlay`, Web Studio Export Drawer download, and the 10th MCP tool `export_cutstudio_overlay` (with full MCP 2026 boolean annotations) exporting Device Bezel, 3D tilt, Spotlight config, click-focus timestamps, and Keystroke HUD metadata directly mountable on CutStudio V2 tracks.
+- **Web Studio Spotlight Controls & PWA Refresh**: Added Spotlight toggle, dimming strength slider, and highlight radius slider in the Stage Inspector, live Spotlight HUD readout chip, and refreshed Service Worker cache key (`screenforge-pwa-v0.6.0-sw4-*`) with `cache: "reload"`.
+
 ## [0.5.1] - 2027-01-02
 
 ### Added

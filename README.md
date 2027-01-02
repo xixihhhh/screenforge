@@ -9,7 +9,7 @@ Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions
 **[Try it in 15 seconds — compare redaction frames and inspect zero-text telemetry](https://xixihhhh.github.io/screenforge/redaction-playground.html)** · No install
 
 [![Live Studio](https://img.shields.io/badge/Live%20Offline%20Studio-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/)
-[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.5.0)
+[![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.6.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 
 [Launch Offline Studio](https://xixihhhh.github.io/screenforge/) · [简体中文](README.zh-CN.md) · [Agent Skill](skills/screenforge/SKILL.md) · [Changelog](CHANGELOG.md)
@@ -22,7 +22,7 @@ Record a walkthrough in your browser, edit zooms, webcam, shortcuts and captions
 
 ---
 
-## ScreenForge v0.5.0
+## ScreenForge v0.6.0
 
 Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **Space** to try the 16-second synthetic walkthrough. To edit your own recording, choose **Record / Import**, add optional cursor telemetry, webcam video or replacement audio, then select an MP4 or WebM.
 
@@ -30,22 +30,23 @@ Open the [browser editor](https://xixihhhh.github.io/screenforge/) and press **S
 | --- | --- | --- |
 | Browser, including the cached PWA | VP9 WebM preview at 30 fps, up to 1280 px on the long edge, and Opus when audio is available | Session memory. Save the project JSON and keep the original recordings for relinking. |
 | Local Studio or CLI | H.264/AAC MP4 up to 4K 60 fps, VP9/Opus WebM, or silent two-pass palette GIF | Local Studio saves SQLite state and original media in the workspace. The CLI also accepts an explicit input file. |
-| Interchange | FCPXML 1.10, `shot-manifest.json` 1.0, SRT and WebVTT | References and edit metadata. Deliver media separately and check the receiving editor's supported effects. |
+| Interchange | FCPXML 1.10, `shot-manifest.json` 1.0, `cutstudio.overlay.v1.json`, SRT and WebVTT | References and edit metadata. Deliver media separately and check the receiving editor's supported effects. |
 
-The stage samples a 120 Hz spring simulation at each output frame. Preview and local export share Device Bezels (`none`, `macos-window`, `browser-chrome` with HTTPS lock icon, `phone-frame` with top earpiece island), 12 studio wallpapers, rounded corners, drop shadows, velocity-driven 3D perspective tilt with specular edge highlight, velocity-based blur, cursor, click ripples, webcam PiP, smooth fade-in/out keystroke HUD capsules, and captions. Fonts and antialiasing can vary by host. Browser export needs WebCodecs and a browser that decodes the chosen media. Browser rate changes can shift pitch. Use local FFmpeg for pitch-preserving speed changes and larger files.
+The stage samples a 120 Hz spring simulation at each output frame. Preview and local export share Device Bezels (`none`, `macos-window`, `browser-chrome` with HTTPS lock icon, `phone-frame` with top earpiece island), 12 studio wallpapers, rounded corners, drop shadows, velocity-driven 3D perspective tilt with specular edge highlight, Smart Click Spotlight vignette (focus highlight circle + soft-edge dimming during click zooms), velocity-based blur, cursor, click ripples, webcam PiP, smooth fade-in/out keystroke HUD capsules, and captions. Fonts and antialiasing can vary by host. Browser export needs WebCodecs and a browser that decodes the chosen media. Browser rate changes can shift pitch. Use local FFmpeg for pitch-preserving speed changes and larger files.
 
 Capture uses browser permission prompts. System audio depends on the capture surface and browser. Studio records pointer and keyboard events within its own page. For your own site you can opt into the recorder below. Import a `.cursor-track.json` file for other applications. This release has no native desktop companion or OS-wide input hooks.
 
-### Studio presentation: Device Bezels, velocity 3D tilt & keystroke HUD
+### Studio presentation: Device Bezels, velocity 3D tilt, Smart Click Spotlight & keystroke HUD
 
 Choose **`macos-window`** (traffic-light window controls & titlebar), **`browser-chrome`** (navigation controls, address bar & HTTPS security lock icon), **`phone-frame`** (metallic rounded chassis, top earpiece island & home indicator), or **`none`** under **Stage → Device Bezel**, paired with 12 gradient/mesh/solid wallpapers or a custom image. The outer canvas uses the aspect ratio in the top bar. Phone preserves the entire source between the top island and home bar.
 
-Enable **Velocity 3D Tilt** (`0–100%` strength) to drive subtle, critically damped pitch/yaw perspective tilt and directional specular edge highlights directly from the 120 Hz spring camera velocity — strictly deterministic with zero jitter in both browser preview and FFmpeg renders. Under **Keys & Text**, toggle the **Keystroke HUD**, place capsules at `bottom-left`, `bottom-center`, or `bottom-right`, tune display duration (`450–4000 ms`), and insert or import timestamped shortcut badges (`⌘K`, `⇧⌘P`, `Enter`) with smooth fade-in/fade-out animation.
+Enable **Velocity 3D Tilt** (`0–100%` strength) to drive subtle, critically damped pitch/yaw perspective tilt and directional specular edge highlights directly from the 120 Hz spring camera velocity — strictly deterministic with zero jitter in both browser preview and FFmpeg renders. Enable **Click Spotlight Vignette** (`0–100%` dimming strength & adjustable highlight radius) so active click-zoom beats automatically illuminate the focus target with a soft-edge vignette synced across Canvas preview and FFmpeg renders. Under **Keys & Text**, toggle the **Keystroke HUD**, place capsules at `bottom-left`, `bottom-center`, or `bottom-right`, tune display duration (`450–4000 ms`), and insert or import timestamped shortcut badges (`⌘K`, `⇧⌘P`, `Enter`) with smooth fade-in/fade-out animation.
 
 ```bash
 screenforge present demo.sforge.json -o styled.sforge.json \
   --bezel macos-window --wallpaper alpine-slate \
   --tilt-3d on --tilt-strength 0.6 \
+  --spotlight on --spotlight-strength 0.6 --spotlight-radius 0.24 \
   --keystroke-position bottom-right --keystroke-duration 1500
 ```
 
@@ -132,8 +133,8 @@ screenforge studio --port 4190
 ### Direct Pinned Release Tarball (Node.js >= 20, Zero Global Install)
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -163,18 +164,19 @@ screenforge silence-cut voiceover.wav -o cuts.json --threshold -34 --min-silence
 screenforge render launch.sforge.json -o launch-4k.mp4 --res 4k --fps 60
 screenforge render launch.sforge.json -o launch-preview.gif --res gif --fps 15 --synthetic
 
-# Export DaVinci Resolve / Final Cut Pro / CutBridge timelines
+# Export DaVinci Resolve / Final Cut Pro / CutBridge / CutStudio timelines & overlays
 screenforge export-fcpxml launch.sforge.json -o launch.fcpxml --fps 60
 screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
+screenforge export-cutstudio launch.sforge.json -o launch.cutstudio.overlay.v1.json --fps 60
 ```
 
 ---
 
-## 9-Tool Stdio MCP Server (Claude / Cursor / Codex)
+## 10-Tool Stdio MCP Server (Claude / Cursor / Codex)
 
-Verify the [v0.5.0 tarball](https://github.com/xixihhhh/screenforge/releases/tag/v0.5.0) against SHA256SUMS.txt before installation. With the CLI on PATH, Claude Code can install the companion plugin using `/plugin install screenforge --marketplace xixihhhh/screenforge`.
+Verify the [v0.6.0 tarball](https://github.com/xixihhhh/screenforge/releases/tag/v0.6.0) against SHA256SUMS.txt before installation. With the CLI on PATH, Claude Code can install the companion plugin using `/plugin install screenforge --marketplace xixihhhh/screenforge`.
 
-Run `screenforge mcp` to let coding and creative agents generate demo timelines, configure studio bezels / 3D tilt / keystroke HUD, tune spring physics, cut silence, export FCPXML, and trigger local 4K FFmpeg renders.
+Run `screenforge mcp` to let coding and creative agents generate demo timelines, configure studio bezels / 3D tilt / Click Spotlight / keystroke HUD, tune spring physics, cut silence, export FCPXML / CutStudio V2 overlays, and trigger local 4K FFmpeg renders.
 
 ```json
 {
@@ -184,7 +186,7 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz",
         "screenforge",
         "mcp"
       ]
@@ -196,14 +198,15 @@ Run `screenforge mcp` to let coding and creative agents generate demo timelines,
 | MCP Tool | Purpose |
 | --- | --- |
 | `create_demo_project` | Generates the 16s interactive SaaS `.sforge.json` project |
-| `set_studio_presentation` | Configures Device Bezel (`none`/`macos-window`/`browser-chrome`/`phone-frame`), wallpaper, velocity 3D tilt, and Keystroke HUD placement/duration |
-| `generate_auto_zoom` | Clusters `.cursor-track.json` hotspots into editable Zoom & Keystroke tracks |
-| `evaluate_camera_path` | Integrates the 120Hz 2nd-order spring ODE camera, 3D tilt matrix & motion blur vectors |
+| `set_studio_presentation` | Configures Device Bezel (`none`/`macos-window`/`browser-chrome`/`phone-frame`), wallpaper, velocity 3D tilt, Smart Click Spotlight vignette, and Keystroke HUD placement/duration |
+| `generate_auto_zoom` | Clusters `.cursor-track.json` hotspots into editable Zoom, Spotlight & Keystroke tracks |
+| `evaluate_camera_path` | Integrates the 120Hz 2nd-order spring ODE camera, 3D tilt matrix, Spotlight state & motion blur vectors |
 | `detect_silence_cuts` | Runs PCM RMS envelope dead-air detection and returns non-destructive cuts |
 | `compile_ffmpeg_plan` | Describes the frame compositor and encoder passes (`1080p`, `4k`, `webm`, `gif`) |
 | `render_project` | Executes local FFmpeg encoding to MP4, WebM, or 2-pass palette GIF |
 | `export_fcpxml` | Exports valid FCPXML v1.10 with rational frame timing & keyframes |
 | `export_shot_manifest` | Exports unified `shot-manifest.json` v1.0 for CutBridge / ClipForge / HotClip |
+| `export_cutstudio_overlay` | Exports `cutstudio.overlay.v1.json` with bezel, 3D tilt, Click Spotlight, focus beats & Keystroke HUD for CutStudio V2 tracks |
 
 ---
 
@@ -219,12 +222,12 @@ screenforge/
 │   │   ├── silence-cut.ts        # Pure-TS WAV decoder, RMS silence detector & peak waveforms
 │   │   ├── timeline.ts           # Non-destructive split, trim, ripple & speed mapping
 │   │   └── demo-project.ts       # 16s interactive SaaS walkthrough generator
-│   ├── export/                   # FCPXML v1.10, shot-manifest.json v1.0, SRT & WebVTT
+│   ├── export/                   # FCPXML v1.10, shot-manifest.json v1.0, cutstudio.overlay.v1, SRT & WebVTT
 │   ├── render/                   # Shared Canvas stage, FFmpeg decoder and encoder pipes
 │   ├── storage/project-store.ts  # WASM SQLite (sql.js) persistent multi-project & render store
 │   ├── server/index.ts           # Node HTTP, streamed media registration and SSE
 │   ├── cli/index.ts              # Symlink-safe CLI binary (`screenforge`)
-│   ├── mcp/server.ts             # Zero-dependency 9-tool JSON-RPC 2.0 stdio MCP server
+│   ├── mcp/server.ts             # Zero-dependency 10-tool JSON-RPC 2.0 stdio MCP server
 │   └── browser-engine.ts         # 100% browser-safe entry (zero Node imports)
 ├── web/                          # React 18 + Vite 60fps Cinema Stage & 5-Track NLE Studio
 ├── docs/                         # Built Offline-First PWA (GitHub Pages + SW precache)

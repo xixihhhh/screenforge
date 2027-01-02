@@ -1,9 +1,9 @@
 ---
 name: screenforge
-description: Open-source cross-platform Screen Studio CLI & 9-tool MCP server for spring-physics auto-zoom product demos, device bezels, velocity 3D tilt, keystroke HUD, silence cutting, FCPXML v1.10 / shot-manifest export, and 4K 60fps FFmpeg mastering.
+description: Open-source cross-platform Screen Studio CLI & 10-tool MCP server for spring-physics auto-zoom product demos, Smart Click Spotlight vignette, device bezels, velocity 3D tilt, keystroke HUD, silence cutting, FCPXML v1.10 / shot-manifest / CutStudio V2 overlay export, and 4K 60fps FFmpeg mastering.
 ---
 
-# ScreenForge Agent Skill v0.5.1
+# ScreenForge Agent Skill v0.6.0
 
 Use top-level `redactionMasks` for fixed source-layer regions. Each item has a unique id, normalized x, y, width and height, and optional startMs and endMs on the source clock. Confirm coverage on the rendered file, including compressed edges. Keep raw captures and source-linked projects private. Independently review audio, webcam, title, key labels and captions. Recorder controls and ordinary typing are excluded from page-local telemetry.
 
@@ -27,7 +27,7 @@ For consented recordings of an owned page, self-host `page-recorder.js` and impo
 brew install xixihhhh/tap/screenforge
 
 # Or run directly via pinned GitHub Release tarball (cross-platform Node >= 20)
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz screenforge --help
 ```
 
 ## CLI Quick Reference
@@ -36,8 +36,8 @@ npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.
 # 1. Generate the 16-second interactive SaaS demo project (.sforge.json)
 screenforge init-demo demo.sforge.json --silence-cut --bezel macos-window --tilt-3d on --tilt-strength 0.6
 
-# 2. Configure Studio presentation (Device Bezel, wallpaper, 3D tilt & keystroke HUD)
-screenforge present demo.sforge.json -o styled.sforge.json --bezel browser-chrome --window-url https://app.example.dev --keystroke-position bottom-right --keystroke-duration 1500
+# 2. Configure Studio presentation (Device Bezel, wallpaper, 3D tilt, Click Spotlight & keystroke HUD)
+screenforge present demo.sforge.json -o styled.sforge.json --bezel browser-chrome --window-url https://app.example.dev --spotlight on --spotlight-strength 0.6 --spotlight-radius 0.24 --keystroke-position bottom-right --keystroke-duration 1500
 
 # 3. Cluster raw cursor/click/shortcut telemetry into editable Zoom & Keystroke clips
 screenforge auto-zoom capture.cursor-track.json -o zoom-plan.json --preset smooth
@@ -48,8 +48,9 @@ screenforge silence-cut narration.wav -o cuts.json --threshold -34 --min-silence
 # 5. Export DaVinci Resolve / Final Cut Pro / CutBridge FCPXML v1.10
 screenforge export-fcpxml demo.sforge.json -o demo.fcpxml --fps 60
 
-# 6. Export unified shot-manifest.json v1.0 (interoperable with CutBridge / ClipForge / HotClip)
+# 6. Export unified shot-manifest.json v1.0 & CutStudio V2 overlay package (cutstudio.overlay.v1.json)
 screenforge export-manifest demo.sforge.json -o demo.shot-manifest.json
+screenforge export-cutstudio demo.sforge.json -o demo.cutstudio.overlay.v1.json
 
 # 7. Render 4K 60fps MP4 or 2-Pass Palette GIF locally via FFmpeg
 screenforge render demo.sforge.json -o master-4k.mp4 --res 4k --fps 60
@@ -59,7 +60,7 @@ screenforge render demo.sforge.json -o preview.gif --res gif --fps 15 --syntheti
 screenforge studio --port 4190
 ```
 
-## 9-Tool Stdio MCP Server
+## 10-Tool Stdio MCP Server
 
 Configure in Claude Desktop, Cursor, or any MCP client using the Homebrew binary or pinned release tarball:
 
@@ -84,7 +85,7 @@ Or without global installation:
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.5.1/screenforge-0.5.1.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz",
         "screenforge",
         "mcp"
       ]
@@ -95,7 +96,7 @@ Or without global installation:
 
 ### Exposed MCP Tools
 1. `create_demo_project` — Generate a 16s `.sforge.json` walkthrough with cursor path, `⌘K`/`⇧⌘P` keystrokes, and silence pauses.
-2. `set_studio_presentation` — Configure Device Bezel (`none`, `macos-window`, `browser-chrome`, `phone-frame`), wallpaper preset, velocity-driven 3D perspective tilt, and Keystroke HUD position/duration.
+2. `set_studio_presentation` — Configure Device Bezel (`none`, `macos-window`, `browser-chrome`, `phone-frame`), wallpaper preset, velocity-driven 3D perspective tilt, Smart Click Spotlight vignette (`spotlightEnabled`, `spotlightStrength`, `spotlightRadius`), and Keystroke HUD position/duration.
 3. `generate_auto_zoom` — Cluster `.cursor-track.json` telemetry into non-overlapping editable `ZoomClip[]` and `KeystrokeClip[]`.
 4. `evaluate_camera_path` — Run the fixed `1/120s` 2nd-order spring-damper ODE solver and inspect clamped viewport coordinates, 3D tilt matrix & motion blur velocity.
 5. `detect_silence_cuts` — Analyze WAV PCM audio or waveform peaks to locate dead-air gaps and compute exact time saved.
@@ -103,3 +104,4 @@ Or without global installation:
 7. `render_project` — Execute local FFmpeg rendering to MP4, WebM, or 2-pass palette GIF.
 8. `export_fcpxml` — Produce valid FCPXML v1.10 for DaVinci Resolve, Final Cut Pro, and CutBridge.
 9. `export_shot_manifest` — Produce `shot-manifest.json` v1.0 for cross-tool video pipelines.
+10. `export_cutstudio_overlay` — Export `cutstudio.overlay.v1.json` containing Device Bezel, 3D tilt, Smart Click Spotlight config, click-focus timestamps, and Keystroke HUD metadata ready to mount on CutStudio V2 tracks.

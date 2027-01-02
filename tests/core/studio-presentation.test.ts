@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CUTSTUDIO_OVERLAY_SCHEMA,
   DEVICE_BEZEL_STYLES,
   MAX_TILT_PITCH_DEG,
   MAX_TILT_YAW_DEG,
   WALLPAPER_PRESETS,
   applyStudioPresentation,
+  buildSpotlightState,
   buildTilt3DMatrix,
   computeStageLayout,
   computeVelocityTilt3D,
@@ -17,6 +19,8 @@ import {
   evaluateCameraAt,
   evaluateCameraTimeline,
   evaluateKeystrokeEnvelope,
+  exportCutStudioOverlay,
+  extractSpotlightBeats,
   generateSyntheticTestVideo,
   handleMcpRequest,
   importPageTelemetry,
@@ -549,5 +553,184 @@ describe("Studio Presentation Trio (Device Bezels, Velocity 3D Tilt & Keystroke 
       if (r > 180 && g > 120 && b < 110) hudAmber++;
     }
     expect(hudAmber).toBeGreaterThan(40);
+  }, 60_000);
+
+  it("smoothly expands Smart Click Spotlight Vignette during click focus and creates measurable focus-vs-edge brightness contrast in Canvas & real FFmpeg MP4", async () => {
+    // 1. Pure spotlight state bounds & zero-intensity when disabled/unzoomed
+    expect(buildSpotlightState(1, 0.5, 0.5, 0.8, 0.24, false).intensity).toBe(0);
+    expect(buildSpotlightState(0, 0.5, 0.5, 0.8, 0.24, true).intensity).toBe(0);
+    const midSpot = buildSpotlightState(0.5, 0.4, 0.6, 0.8, 0.25, true);
+    expect(midSpot.enabled).toBe(true);
+    expect(midSpot.intensity).toBeCloseTo(0.4, 4);
+    expect(midSpot.radius).toBeCloseTo(0.25, 4);
+
+    // 2. Auto-zoom click focus beat extraction & frame-rate independence
+    const demo = createDemoProject();
+    const beats = extractSpotlightBeats(demo.cursorTrack, demo.zoomClips, { strength: 0.7, radius: 0.22 });
+    expect(beats.length).toBeGreaterThanOrEqual(3);
+    expect(beats.some((b) => b.trigger === "click")).toBe(true);
+
+    const f30 = evaluateCameraTimeline(demo, 30);
+    const f60 = evaluateCameraTimeline(demo, 60);
+    expect(f30[0]!.spotlight.intensity).toBe(0);
+    expect(f30[90]!.spotlight.intensity).toBeGreaterThan(0.2);
+    expect(f30[90]!.spotlight.intensity).toBeCloseTo(f60[180]!.spotlight.intensity, 3);
+
+    // 3. Real FFmpeg MP4 render on a uniform bright source video with Spotlight + 3D Tilt + macOS Bezel:
+    //    verify non-black frame AND center focus area is clearly brighter than darkened vignette corners!
+    const brightSrc = join(workDir, "uniform-bright-source.mp4");
+    ffmpeg(
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=0xD8E2EE:s=640x360:r=24:d=1.6",
+      "-an",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-pix_fmt",
+      "yuv420p",
+      brightSrc,
+    );
+
+    const baseProject = normalizeProject({
+      id: "spotlight-ffmpeg-test",
+      name: "Spotlight FFmpeg Contrast Test",
+      source: { videoPath: brightSrc, width: 640, height: 360, fps: 24, durationMs: 1600, syntheticDemo: false },
+      videoSegments: [{ id: "s1", startMs: 0, endMs: 1600, sourceInMs: 0, muted: false, speed: 1 }],
+      zoomClips: [
+        {
+          id: "z-click-focus",
+          startMs: 120,
+          endMs: 1450,
+          scale: 2.0,
+          focusX: 0.5,
+          focusY: 0.5,
+          followCursor: false,
+          springPreset: "snappy",
+          label: "Primary CTA Click",
+        },
+      ],
+      cursorTrack: {
+        version: "1.0",
+        sourceWidth: 640,
+        sourceHeight: 360,
+        durationMs: 1600,
+        events: [
+          { tMs: 0, kind: "move", x: 0.5, y: 0.5 },
+          { tMs: 300, kind: "click", x: 0.5, y: 0.5, button: "left" },
+        ],
+      },
+      stage: {
+        aspectRatio: "16:9",
+        paddingPct: 8,
+        cornerRadius: 16,
+        shadowStrength: 0.5,
+        windowFrame: "macos-window",
+        wallpaperPreset: "alpine-slate",
+        motionBlurStrength: 0,
+        tilt3dEnabled: true,
+        tilt3dStrength: 0.65,
+        spotlightEnabled: true,
+        spotlightStrength: 0.85,
+        spotlightRadius: 0.2,
+        cursorScale: 1,
+        cursorVisible: false,
+        clickRippleColor: "#FF4D2E",
+      },
+      webcam: { enabled: false, corner: "bottom-right", shape: "squircle", sizePct: 14, shrinkOnZoom: false },
+      keystrokes: [],
+    });
+
+    // Verify Canvas preview brightness contrast first (pass uniform bright source canvas as videoEl)
+    const brightCanvas = createCanvas(640, 360);
+    const brightCtx = brightCanvas.getContext("2d");
+    brightCtx.fillStyle = "#D8E2EE";
+    brightCtx.fillRect(0, 0, 640, 360);
+    const renderWithBrightVideo = (proj: ScreenForgeProject, timeMs: number) => {
+      const canvas = createCanvas(640, 360);
+      const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
+      const frame = evaluateCameraAt(proj, timeMs);
+      const layout = renderStageFrame(ctx, proj, frame, 640, 360, {
+        videoEl: brightCanvas as unknown as HTMLCanvasElement,
+      });
+      return { buffer: Buffer.from(canvas.data()), frame, layout };
+    };
+    const canvasSpot = renderWithBrightVideo(baseProject, 850);
+    const canvasOff = renderWithBrightVideo(applyStudioPresentation(baseProject, { spotlightEnabled: false }), 850);
+    const avgLuma = (buf: Buffer, stride: number, x0: number, y0: number, x1: number, y1: number, channels: 3 | 4) => {
+      let sum = 0;
+      let n = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * stride + x) * channels;
+          sum += 0.299 * buf[i]! + 0.587 * buf[i + 1]! + 0.114 * buf[i + 2]!;
+          n++;
+        }
+      }
+      return sum / Math.max(1, n);
+    };
+
+    const canvasCenterLuma = avgLuma(canvasSpot.buffer, 640, 300, 175, 340, 210, 4);
+    const canvasEdgeLuma = avgLuma(canvasSpot.buffer, 640, 75, 75, 115, 115, 4);
+    const canvasOffEdgeLuma = avgLuma(canvasOff.buffer, 640, 75, 75, 115, 115, 4);
+    expect(canvasCenterLuma - canvasEdgeLuma).toBeGreaterThan(45);
+    expect(canvasOffEdgeLuma - canvasEdgeLuma).toBeGreaterThan(45);
+
+    // Real FFmpeg MP4 render with Spotlight + 3D Tilt + macOS Bezel
+    const spotMp4 = join(workDir, "spotlight-bezel-tilt.mp4");
+    const renderRes = await renderProjectWithFfmpeg(baseProject, {
+      preset: "1080p",
+      fps: 24,
+      encoder: "software",
+      outputPath: spotMp4,
+    });
+    expect(existsSync(spotMp4)).toBe(true);
+    expect(renderRes.bytesWritten).toBeGreaterThan(4000);
+
+    const probe = await probeMedia(spotMp4);
+    expect(probe?.hasVideo).toBe(true);
+    expect(probe?.width).toBe(1920);
+    expect(probe?.height).toBe(1080);
+
+    // Decode mid-zoom frame #20 (~833ms) and verify non-black + center focus brightness >> vignette corner brightness
+    const decodedRgb = ffmpeg(
+      "-i",
+      spotMp4,
+      "-vf",
+      "select=eq(n\\,20),scale=640:360,format=rgb24",
+      "-frames:v",
+      "1",
+      "-f",
+      "rawvideo",
+      "pipe:1",
+    );
+    expect(decodedRgb.length).toBe(640 * 360 * 3);
+    const mp4CenterLuma = avgLuma(decodedRgb, 640, 300, 175, 340, 210, 3);
+    const mp4EdgeLuma = avgLuma(decodedRgb, 640, 75, 75, 115, 115, 3);
+    expect(mp4CenterLuma).toBeGreaterThan(150); // crisp non-black illuminated focus area
+    expect(mp4CenterLuma - mp4EdgeLuma).toBeGreaterThan(45); // strong soft-edge spotlight contrast
+
+    // 4. CutStudio V2 overlay package export integrity
+    const overlay = exportCutStudioOverlay(baseProject, { fps: 24 });
+    expect(overlay.schema).toBe(CUTSTUDIO_OVERLAY_SCHEMA);
+    expect(overlay.sourceTool).toBe("screenforge");
+    expect(overlay.targetTrack).toEqual({
+      id: "v2-screenforge-overlay",
+      kind: "overlay",
+      lane: "V2",
+      engine: "screenforge",
+    });
+    expect(overlay.presentation.deviceBezel.style).toBe("macos-window");
+    expect(overlay.presentation.tilt3d.enabled).toBe(true);
+    expect(overlay.presentation.spotlight).toEqual({
+      enabled: true,
+      strength: 0.85,
+      radius: 0.2,
+    });
+    expect(overlay.clickFocusPoints.length).toBeGreaterThanOrEqual(1);
+    expect(overlay.clickFocusPoints[0]!.timecode).toMatch(/^\d{2}:\d{2}:\d{2}:\d{2}$/);
+    expect(overlay.v2Clips.some((c) => c.overlayType === "spring-zoom" && c.engine === "screenforge")).toBe(true);
   }, 60_000);
 });

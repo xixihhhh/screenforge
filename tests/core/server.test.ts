@@ -47,7 +47,7 @@ describe("Studio HTTP + SSE Server (`screenforge studio`)", () => {
     const data = (await res.json()) as Record<string, unknown>;
     expect(data.ok).toBe(true);
     expect(data.name).toBe("screenforge");
-    expect(data.version).toBe("0.5.1");
+    expect(data.version).toBe("0.6.0");
     expect(data.mode).toBe("local-studio");
     expect(data.ffmpegAvailable).toBe(true);
     expect(data.projectCount).toBeGreaterThanOrEqual(1);
@@ -153,6 +153,12 @@ describe("Studio HTTP + SSE Server (`screenforge studio`)", () => {
     const man = (await manRes.json()) as { schema_version: string; source_tool: string };
     expect(man.schema_version).toBe("1.0");
     expect(man.source_tool).toBe("screenforge");
+
+    const overlayRes = await fetch(`${studio.baseUrl}/api/projects/${DEMO_PROJECT_ID}/export/cutstudio-overlay`);
+    expect(overlayRes.status).toBe(200);
+    const overlay = (await overlayRes.json()) as { schema: string; targetTrack: { lane: string } };
+    expect(overlay.schema).toBe("cutstudio.overlay.v1");
+    expect(overlay.targetTrack.lane).toBe("V2");
 
     const vttRes = await fetch(`${studio.baseUrl}/api/projects/${DEMO_PROJECT_ID}/export/captions?format=vtt`);
     expect(vttRes.status).toBe(200);

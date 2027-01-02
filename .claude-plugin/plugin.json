@@ -1,7 +1,7 @@
 {
   "name": "screenforge",
-  "version": "0.5.1",
-  "description": "Plan and render screen demos with spring auto-zoom, Device Bezels, velocity-driven 3D tilt, Keystroke HUD, silence cuts, FCPXML / shot-manifest export, and 9 local stdio MCP tools.",
+  "version": "0.6.0",
+  "description": "Plan and render screen demos with spring auto-zoom, Smart Click Spotlight vignette, Device Bezels, velocity-driven 3D tilt, Keystroke HUD, silence cuts, FCPXML / shot-manifest / CutStudio V2 overlay export, and 10 local stdio MCP tools.",
   "icon": "./.claude-plugin/icon.png",
   "author": {
     "name": "xixihhhh",

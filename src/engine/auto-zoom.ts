@@ -12,13 +12,18 @@ import { isShortcutKey, safeCursorEvents } from "./cursor-privacy.js";
 import {
   type CursorEvent,
   type CursorTrack,
+  DEFAULT_SPOTLIGHT_RADIUS,
+  DEFAULT_SPOTLIGHT_STRENGTH,
   type KeystrokeClip,
   type KeystrokePosition,
+  MAX_SPOTLIGHT_RADIUS,
+  MIN_SPOTLIGHT_RADIUS,
   type ModifierKey,
   type ScreenForgeProject,
   type SpringPreset,
   type ZoomClip,
   clamp,
+  resolveSpotlightConfig,
 } from "../types/project.js";
 
 export interface AutoZoomOptions {
@@ -48,8 +53,30 @@ export interface AutoZoomOptions {
   keystrokePosition?: KeystrokePosition;
   /** Minimum display duration for a keystroke HUD pill (ms) */
   keystrokeDisplayMs?: number;
+  /** Optional Smart Click Spotlight toggle override */
+  spotlightEnabled?: boolean;
+  /** Optional Smart Click Spotlight dimming strength in [0, 1] */
+  spotlightStrength?: number;
+  /** Optional Smart Click Spotlight highlight radius fraction in [0.08, 0.55] */
+  spotlightRadius?: number;
   /** @deprecated Plain typing is always excluded from telemetry and HUD clips. */
   includePlainTyping?: boolean;
+}
+
+export interface SpotlightBeat {
+  id: string;
+  timeMs: number;
+  startMs: number;
+  endMs: number;
+  focusX: number;
+  focusY: number;
+  zoomClipId: string | null;
+  scale: number;
+  springPreset: SpringPreset;
+  strength: number;
+  radius: number;
+  trigger: "click" | "zoom";
+  label: string;
 }
 
 export interface DetectedHotspot {
@@ -64,12 +91,14 @@ export interface DetectedHotspot {
   dwells: number;
   intensity: number;
   label: string;
+  clickTimesMs?: number[];
 }
 
 export interface AutoZoomResult {
   zoomClips: ZoomClip[];
   keystrokes: KeystrokeClip[];
   hotspots: DetectedHotspot[];
+  spotlightBeats: SpotlightBeat[];
 }
 
 interface RawSignal {
@@ -441,6 +470,7 @@ export function generateAutoZoom(
     keystrokes: number;
     dwells: number;
     labels: string[];
+    clickTimesMs: number[];
   }
 
   const clusters: ClusterAcc[] = [];
@@ -456,7 +486,10 @@ export function generateAutoZoom(
         prev.sumWX += sig.x * sig.weight;
         prev.sumWY += sig.y * sig.weight;
         prev.sumW += sig.weight;
-        if (sig.kind === "click") prev.clicks += 1;
+        if (sig.kind === "click") {
+          prev.clicks += 1;
+          prev.clickTimesMs.push(Math.round(sig.tMs));
+        }
         if (sig.kind === "keydown") prev.keystrokes += 1;
         if (sig.kind === "dwell") prev.dwells += 1;
         if (sig.label && !prev.labels.includes(sig.label)) prev.labels.push(sig.label);
@@ -473,6 +506,7 @@ export function generateAutoZoom(
       keystrokes: sig.kind === "keydown" ? 1 : 0,
       dwells: sig.kind === "dwell" ? 1 : 0,
       labels: sig.label ? [sig.label] : [],
+      clickTimesMs: sig.kind === "click" ? [Math.round(sig.tMs)] : [],
     });
   }
 
@@ -490,6 +524,7 @@ export function generateAutoZoom(
       dwells: c.dwells,
       intensity: Math.round(c.sumW * 100) / 100,
       label: c.labels[0] ?? (c.clicks > 0 ? `Click Focus #${idx + 1}` : `Focus #${idx + 1}`),
+      ...(c.clickTimesMs.length > 0 ? { clickTimesMs: c.clickTimesMs } : {}),
     };
   });
 
@@ -543,7 +578,78 @@ export function generateAutoZoom(
   }
 
   const keystrokes = generateKeystrokeClips(track, options);
-  return { zoomClips, keystrokes, hotspots };
+  const spotlightBeats = extractSpotlightBeats(track, zoomClips, {
+    enabled: options.spotlightEnabled ?? true,
+    strength: options.spotlightStrength ?? DEFAULT_SPOTLIGHT_STRENGTH,
+    radius: options.spotlightRadius ?? DEFAULT_SPOTLIGHT_RADIUS,
+  });
+  return { zoomClips, keystrokes, hotspots, spotlightBeats };
+}
+
+/**
+ * Extracts deterministic click-focus spotlight beats linking click timestamps and zoom clips.
+ * Used by both the camera spotlight engine and CutStudio V2 overlay package export.
+ */
+export function extractSpotlightBeats(
+  track: CursorTrack,
+  zoomClips: readonly ZoomClip[],
+  options: { enabled?: boolean; strength?: number; radius?: number } = {},
+): SpotlightBeat[] {
+  const enabled = options.enabled ?? true;
+  if (!enabled) return [];
+  const defaultStrength = clamp(options.strength ?? DEFAULT_SPOTLIGHT_STRENGTH, 0, 1);
+  const defaultRadius = clamp(options.radius ?? DEFAULT_SPOTLIGHT_RADIUS, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS);
+  const clicks = safeCursorEvents(track.events, track.durationMs).filter((e) => e.kind === "click");
+  const beats: SpotlightBeat[] = [];
+  const coveredZoomIds = new Set<string>();
+
+  for (const click of clicks) {
+    const matchedZoom =
+      zoomClips.find((z) => click.tMs >= z.startMs - 150 && click.tMs <= z.endMs + 150) ?? null;
+    if (matchedZoom && matchedZoom.spotlight === false) continue;
+    if (matchedZoom) coveredZoomIds.add(matchedZoom.id);
+    const strength = clamp(matchedZoom?.spotlightStrength ?? defaultStrength, 0, 1);
+    const radius = clamp(matchedZoom?.spotlightRadius ?? defaultRadius, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS);
+    const focusX = Math.round(clamp(click.x ?? matchedZoom?.focusX ?? 0.5, 0, 1) * 10000) / 10000;
+    const focusY = Math.round(clamp(click.y ?? matchedZoom?.focusY ?? 0.5, 0, 1) * 10000) / 10000;
+    beats.push({
+      id: `spotlight-${beats.length + 1}`,
+      timeMs: Math.round(click.tMs),
+      startMs: matchedZoom ? matchedZoom.startMs : Math.max(0, Math.round(click.tMs - 220)),
+      endMs: matchedZoom ? matchedZoom.endMs : Math.min(track.durationMs, Math.round(click.tMs + 1100)),
+      focusX,
+      focusY,
+      zoomClipId: matchedZoom?.id ?? null,
+      scale: matchedZoom?.scale ?? 1.5,
+      springPreset: matchedZoom?.springPreset ?? "smooth",
+      strength,
+      radius,
+      trigger: "click",
+      label: click.label ?? matchedZoom?.label ?? `Click Focus #${beats.length + 1}`,
+    });
+  }
+
+  for (const zoom of zoomClips) {
+    if (coveredZoomIds.has(zoom.id) || zoom.spotlight === false) continue;
+    beats.push({
+      id: `spotlight-${beats.length + 1}`,
+      timeMs: Math.round(zoom.startMs + Math.min(280, (zoom.endMs - zoom.startMs) * 0.25)),
+      startMs: zoom.startMs,
+      endMs: zoom.endMs,
+      focusX: Math.round(clamp(zoom.focusX, 0, 1) * 10000) / 10000,
+      focusY: Math.round(clamp(zoom.focusY, 0, 1) * 10000) / 10000,
+      zoomClipId: zoom.id,
+      scale: zoom.scale,
+      springPreset: zoom.springPreset,
+      strength: clamp(zoom.spotlightStrength ?? defaultStrength, 0, 1),
+      radius: clamp(zoom.spotlightRadius ?? defaultRadius, MIN_SPOTLIGHT_RADIUS, MAX_SPOTLIGHT_RADIUS),
+      trigger: "zoom",
+      label: zoom.label ?? `Zoom Focus #${beats.length + 1}`,
+    });
+  }
+
+  beats.sort((a, b) => a.timeMs - b.timeMs || a.startMs - b.startMs);
+  return beats.map((beat, idx) => ({ ...beat, id: `spotlight-${idx + 1}` }));
 }
 
 export function applyAutoZoomToProject(
@@ -551,10 +657,29 @@ export function applyAutoZoomToProject(
   options: AutoZoomOptions = {},
 ): { project: ScreenForgeProject; result: AutoZoomResult } {
   const cursorTrack = parseCursorTrack(project.cursorTrack);
-  const result = generateAutoZoom(cursorTrack, options);
+  const currentSpot = resolveSpotlightConfig(project.stage);
+  const spotlightEnabled = options.spotlightEnabled ?? currentSpot.enabled;
+  const spotlightStrength = clamp(options.spotlightStrength ?? currentSpot.strength, 0, 1);
+  const spotlightRadius = clamp(
+    options.spotlightRadius ?? currentSpot.radius,
+    MIN_SPOTLIGHT_RADIUS,
+    MAX_SPOTLIGHT_RADIUS,
+  );
+  const result = generateAutoZoom(cursorTrack, {
+    ...options,
+    spotlightEnabled,
+    spotlightStrength,
+    spotlightRadius,
+  });
   const nextProject: ScreenForgeProject = {
     ...project,
     cursorTrack,
+    stage: {
+      ...project.stage,
+      spotlightEnabled,
+      spotlightStrength,
+      spotlightRadius,
+    },
     updatedAt: new Date().toISOString(),
     zoomClips: result.zoomClips,
     keystrokes: result.keystrokes,

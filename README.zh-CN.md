@@ -9,7 +9,7 @@
 **[免安装体验 15 秒遮罩对比，现场验证输入内容不会进入遥测日志](https://xixihhhh.github.io/screenforge/redaction-playground.html?lang=zh)**
 
 [![在线离线工作台](https://img.shields.io/badge/离线浏览器工作台-GitHub%20Pages-FF4D2E?style=flat-square)](https://xixihhhh.github.io/screenforge/?lang=zh)
-[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.5.0)
+[![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-3B82F6?style=flat-square)](https://github.com/xixihhhh/screenforge/releases/tag/v0.6.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 
 [立即打开离线工作台](https://xixihhhh.github.io/screenforge/?lang=zh) · [English](README.md) · [Agent Skill](skills/screenforge/SKILL.md) · [更新日志](CHANGELOG.md)
@@ -22,7 +22,7 @@
 
 ---
 
-## ScreenForge v0.5.0
+## ScreenForge v0.6.0
 
 打开[浏览器剪辑台](https://xixihhhh.github.io/screenforge/?lang=zh)，按空格键预览内置的 16 秒合成演示。使用自己的素材时，进入「录制 / 导入」，按需添加光标轨迹、摄像头录像或替换音频，再选择 MP4 或 WebM 录屏。
 
@@ -30,22 +30,23 @@
 | --- | --- | --- |
 | 浏览器和缓存后的离线 PWA | VP9 WebM 预览，30 fps，长边最多 1280 像素，有音频时编码为 Opus | 素材保存在当前会话。请下载工程 JSON 并保留原片，以便再次打开时重新关联。 |
 | 本地 Studio 或 CLI | 最高 4K 60fps 的 H.264/AAC MP4、VP9/Opus WebM 或无声双遍调色板 GIF | Studio 在工作区保存 SQLite 工程和原始素材。CLI 也可以显式指定输入文件。 |
-| 交给其他编辑器 | FCPXML 1.10、`shot-manifest.json` 1.0、SRT 和 WebVTT | 包含引用和编辑元数据，需另行交付素材。目标编辑器对效果的支持各有不同。 |
+| 交给其他编辑器 | FCPXML 1.10、`shot-manifest.json` 1.0、`cutstudio.overlay.v1.json`、SRT 和 WebVTT | 包含引用和编辑元数据，需另行交付素材。目标编辑器对效果的支持各有不同。 |
 
-弹簧相机以 120 Hz 固定步长计算，按成片每一帧取样。预览和本地成片共用设备边框（`none`、`macos-window`、`browser-chrome` 含地址栏与安全锁、`phone-frame` 含圆角机框与听筒岛）、12 套编辑室渐变/纯色壁纸、圆角投影、速度联动轻 3D 透视倾斜与高光边缘、速度相关模糊、光标、点击涟漪、画中画、平滑淡入淡出的快捷键浮窗 HUD 和字幕。不同系统的字体和抗锯齿可能有差异。浏览器需要 WebCodecs 以及对应的解码能力。浏览器预览变速可能改变音高，保音高变速和大文件建议使用本地 FFmpeg。
+弹簧相机以 120 Hz 固定步长计算，按成片每一帧取样。预览和本地成片共用设备边框（`none`、`macos-window`、`browser-chrome` 含地址栏与安全锁、`phone-frame` 含圆角机框与听筒岛）、12 套编辑室渐变/纯色壁纸、圆角投影、速度联动轻 3D 透视倾斜与高光边缘、智能点击聚焦聚光灯暗角（点击缩放时平滑展开高亮圆框与软边暗角）、速度相关模糊、光标、点击涟漪、画中画、平滑淡入淡出的快捷键浮窗 HUD 和字幕。不同系统的字体和抗锯齿可能有差异。浏览器需要 WebCodecs 以及对应的解码能力。浏览器预览变速可能改变音高，保音高变速和大文件建议使用本地 FFmpeg。
 
 录屏使用浏览器提供的授权界面，系统声音取决于浏览器及所选捕获对象。Studio 自带录制只采集当前页面的光标和快捷键。自有演示页可使用下方授权脚本，其他应用内的操作需要导入 `.cursor-track.json`，当前版本未提供原生桌面伴侣或系统级输入钩子。
 
-### 工作室质感三件套：设备边框、速度联动 3D 倾斜与快捷键 HUD
+### 工作室质感套件：设备边框、速度联动 3D 倾斜、智能点击聚光灯与快捷键 HUD
 
 在「舞台 → 设备边框」中可一键切换 **`macos-window`**（红黄绿窗控与标题栏）、**`browser-chrome`**（前进后退、地址栏与 HTTPS 安全锁图标）、**`phone-frame`**（圆角金属机框、顶部听筒岛摄像头与底部指示条）及 **`none`**（无边框），并搭配 12 套渐变/纯色壁纸或自定义背景图。在顶栏切换成片画幅，手机边框会保留完整原画面。
 
-开启 **速度联动 3D 倾斜**（强度 `0–100%`）后，二阶弹簧相机的实时运镜速度会驱动轻微的 pitch/yaw 透视倾斜与定向边缘高光，临界阻尼零抖动，且在浏览器预览与本地 FFmpeg 导出中保持一致。在「按键与字幕」标签页中可开关快捷键 HUD、自由切换 `左下 / 中下 / 右下` 停靠位置与显示时长（`450–4000 ms`），支持 `⌘K`、`⇧⌘P`、`Enter` 等带时间戳按键胶囊平滑淡入淡出。
+开启 **速度联动 3D 倾斜**（强度 `0–100%`）后，二阶弹簧相机的实时运镜速度会驱动轻微的 pitch/yaw 透视倾斜与定向边缘高光，临界阻尼零抖动，且在浏览器预览与本地 FFmpeg 导出中保持一致。开启 **点击聚焦聚光灯**（暗角压暗强度 `0–100%` 与可调高亮圆框半径）后，点击放大聚焦时会在焦点区域平滑展开高亮圆框与软边暗角，浏览器 Canvas 预览与 FFmpeg 帧合成器完全同步。在「按键与字幕」标签页中可开关快捷键 HUD、自由切换 `左下 / 中下 / 右下` 停靠位置与显示时长（`450–4000 ms`），支持 `⌘K`、`⇧⌘P`、`Enter` 等带时间戳按键胶囊平滑淡入淡出。
 
 ```bash
 screenforge present demo.sforge.json -o styled.sforge.json \
   --bezel macos-window --wallpaper alpine-slate \
   --tilt-3d on --tilt-strength 0.6 \
+  --spotlight on --spotlight-strength 0.6 --spotlight-radius 0.24 \
   --keystroke-position bottom-right --keystroke-duration 1500
 ```
 
@@ -132,8 +133,8 @@ screenforge studio --port 4190
 ### 固定版本 Release 包直跑（Node.js >= 20，免全局安装）
 
 ```bash
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge --help
-npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz screenforge studio --port 4190
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz screenforge --help
+npx -y --package https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz screenforge studio --port 4190
 ```
 
 ---
@@ -163,16 +164,17 @@ screenforge silence-cut voiceover.wav -o cuts.json --threshold -34 --min-silence
 screenforge render launch.sforge.json -o launch-4k.mp4 --res 4k --fps 60
 screenforge render launch.sforge.json -o launch-preview.gif --res gif --fps 15 --synthetic
 
-# 导出达芬奇 / Final Cut Pro / CutBridge 时间线
+# 导出达芬奇 / Final Cut Pro / CutBridge / CutStudio 时间线与 V2 叠加轨包
 screenforge export-fcpxml launch.sforge.json -o launch.fcpxml --fps 60
 screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
+screenforge export-cutstudio launch.sforge.json -o launch.cutstudio.overlay.v1.json --fps 60
 ```
 
 ---
 
-## 9 工具 Stdio MCP 服务（Claude / Cursor / Codex）
+## 10 工具 Stdio MCP 服务（Claude / Cursor / Codex）
 
-运行 `screenforge mcp` 即可让 AI Agent 编排产品演示时间线、通过 `set_studio_presentation` 配置设备边框 / 3D 透视倾斜 / 快捷键 HUD、调整弹簧相机、切除气口、导出 FCPXML 并调用本地 FFmpeg 渲染 4K 视频：
+运行 `screenforge mcp` 即可让 AI Agent 编排产品演示时间线、通过 `set_studio_presentation` 配置设备边框 / 3D 透视倾斜 / 点击聚光灯 / 快捷键 HUD、通过 `export_cutstudio_overlay` 导出 CutStudio V2 叠加轨包、调整弹簧相机、切除气口、导出 FCPXML 并调用本地 FFmpeg 渲染 4K 视频：
 
 ```json
 {
@@ -182,7 +184,7 @@ screenforge export-manifest launch.sforge.json -o launch.shot-manifest.json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/screenforge/releases/download/v0.5.0/screenforge-0.5.0.tgz",
+        "https://github.com/xixihhhh/screenforge/releases/download/v0.6.0/screenforge-0.6.0.tgz",
         "screenforge",
         "mcp"
       ]

@@ -201,6 +201,7 @@ describe("2nd-Order Spring-Damper Camera Physics Engine", () => {
       "src/export/captions.ts",
       "src/export/fcpxml.ts",
       "src/export/shot-manifest.ts",
+      "src/export/cutstudio-overlay.ts",
       "src/render/ffmpeg-plan.ts",
     ];
     for (const rel of browserFiles) {

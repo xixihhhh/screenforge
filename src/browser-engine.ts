@@ -10,6 +10,10 @@
 export {
   SCREENFORGE_VERSION,
   SCREENFORGE_SCHEMA_VERSION,
+  DEFAULT_SPOTLIGHT_STRENGTH,
+  DEFAULT_SPOTLIGHT_RADIUS,
+  MIN_SPOTLIGHT_RADIUS,
+  MAX_SPOTLIGHT_RADIUS,
   DEVICE_BEZEL_STYLES,
   SPRING_PRESETS,
   WALLPAPER_PRESETS,
@@ -18,6 +22,8 @@ export {
   normalizeWindowFrame,
   resolveDeviceBezel,
   defaultKeystrokeHudConfig,
+  defaultSpotlightConfig,
+  resolveSpotlightConfig,
   defaultStageStyle,
   defaultWebcamTrack,
   validateProject,
@@ -38,6 +44,7 @@ export type {
   WebcamShape,
   KeystrokePosition,
   KeystrokeHudConfig,
+  SpotlightConfig,
   StudioPresentationPatch,
   RenderPreset,
   CursorEventKind,
@@ -93,6 +100,7 @@ export {
   buildTilt3DMatrix,
   buildTilt3DState,
   computeVelocityTilt3D,
+  buildSpotlightState,
   evaluateKeystrokeEnvelope,
   clampCameraViewport,
   sampleRawCursorAt,
@@ -107,6 +115,7 @@ export type {
   Tilt3DPoint2D,
   Tilt3DMatrix2D,
   CameraTilt3DState,
+  CameraSpotlightState,
   KeystrokeEnvelope,
   CameraViewport,
   ClampedCameraTransform,
@@ -130,10 +139,11 @@ export {
   parseCursorTrack,
   generateKeystrokeClips,
   generateAutoZoom,
+  extractSpotlightBeats,
   applyAutoZoomToProject,
 } from "./engine/auto-zoom.js";
 
-export type { AutoZoomOptions, DetectedHotspot, AutoZoomResult } from "./engine/auto-zoom.js";
+export type { AutoZoomOptions, DetectedHotspot, SpotlightBeat, AutoZoomResult } from "./engine/auto-zoom.js";
 
 export {
   parseWavBuffer,
@@ -179,6 +189,15 @@ export type {
   ShotManifestShot,
   UnifiedShotManifest,
 } from "./export/shot-manifest.js";
+
+export { CUTSTUDIO_OVERLAY_SCHEMA, exportCutStudioOverlay } from "./export/cutstudio-overlay.js";
+export type {
+  CutStudioOverlayExportOptions,
+  CutStudioClickFocusPoint,
+  CutStudioKeystrokeHudEvent,
+  CutStudioV2Clip,
+  CutStudioOverlayPackageV1,
+} from "./export/cutstudio-overlay.js";
 
 export { buildFfmpegRenderPlan, formatCliRenderCommand } from "./render/ffmpeg-plan.js";
 export type {

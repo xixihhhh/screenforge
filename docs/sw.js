@@ -1,13 +1,13 @@
-/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.5.1-sw4-599b0564) */
-const CACHE_NAME = "screenforge-pwa-v0.5.1-sw4-599b0564";
+/* ScreenForge Offline-First Service Worker (screenforge-pwa-v0.6.0-sw4-d307e19b) */
+const CACHE_NAME = "screenforge-pwa-v0.6.0-sw4-d307e19b";
 const PRECACHE_URLS = [
   "./",
   "./api/health",
-  "./assets/browser-media-DgiJ7Eh0.js",
+  "./assets/browser-media-CnpzNctu.js",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
-  "./assets/index-BxaSVd8m.js",
   "./assets/index-C6jlL68v.css",
+  "./assets/index-CHwnExec.js",
   "./favicon.svg",
   "./index.html",
   "./manifest.webmanifest",

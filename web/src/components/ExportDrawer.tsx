@@ -6,6 +6,7 @@ import {
   type RenderPreset,
   type ScreenForgeProject,
   buildFfmpegRenderPlan,
+  exportCutStudioOverlay,
   exportFcpxml,
   exportShotManifest,
   exportSrt,
@@ -354,6 +355,24 @@ export function ExportDrawer({
             >
               <span>{t.exportManifest}</span>
               <span className="tabular" style={{ color: "var(--ink-muted)" }}>.json</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              style={{ justifyContent: "space-between" }}
+              onClick={() => {
+                const overlay = exportCutStudioOverlay(project, { fps: project.source.fps });
+                downloadTextFile(
+                  `${project.id}.cutstudio.overlay.v1.json`,
+                  `${JSON.stringify(overlay, null, 2)}\n`,
+                  "application/json;charset=utf-8",
+                );
+              }}
+              data-testid="export-cutstudio-btn"
+            >
+              <span>{t.exportCutstudio}</span>
+              <span className="tabular" style={{ color: "var(--ink-muted)" }}>V2 .json</span>
             </button>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
